@@ -386,5 +386,30 @@ class SecurityConfigTest {
             assertThat(passwordEncoder.matches(raw, hash)).isTrue();
             assertThat(passwordEncoder.matches("Wrong1!", hash)).isFalse();
         }
+
+        /**
+         * Verifies Swagger UI and OpenAPI routes permit anonymous access with documentation CSP
+         * while API routes retain strict default-src 'none'.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void swaggerRoutesArePublicWithRelaxedDocsCspWhileApiRemainsStrict() throws Exception {
+            var swaggerReq = mockMvc.perform(get("/swagger/index.html"));
+            var apiDocsReq = mockMvc.perform(get("/v3/api-docs"));
+            var healthReq = mockMvc.perform(get("/api/health"));
+
+            int swaggerStatus = swaggerReq.andReturn().getResponse().getStatus();
+            int apiDocsStatus = apiDocsReq.andReturn().getResponse().getStatus();
+            assertThat(swaggerStatus).isNotIn(401, 403);
+            assertThat(apiDocsStatus).isNotIn(401, 403);
+            swaggerReq.andExpect(header().string(
+                    "Content-Security-Policy",
+                    org.hamcrest.Matchers.containsString("script-src 'self' 'unsafe-inline'")));
+            healthReq.andExpect(status().isOk())
+                    .andExpect(header().string(
+                            "Content-Security-Policy",
+                            "default-src 'none'; frame-ancestors 'none'"));
+        }
     }
 }

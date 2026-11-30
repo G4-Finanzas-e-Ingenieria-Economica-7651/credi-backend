@@ -45,3 +45,11 @@ credi:
     public-lookup-window-seconds: ${PUBLIC_LOOKUP_WINDOW_SECONDS:60}
   purchase:
     offline-sync-max-hours: ${OFFLINE_SYNC_MAX_HOURS:72}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger/index.html
+    persist-authorization: true
+    display-request-duration: true

@@ -3,6 +3,7 @@ package com.credi.store.interfaces.rest;
 import com.credi.shared.domain.valueobject.CurrencyCode;
 import com.credi.store.application.RateCapService;
 import com.credi.store.application.dto.ActiveRateCapSummaryResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import java.util.Objects;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +35,7 @@ public class RateCapController {
      * @param currency target currency code (defaults to {@code PEN} when omitted)
      * @return HTTP 200 active rate cap summary
      */
+    @SecurityRequirements
     @GetMapping("/active")
     public ResponseEntity<ActiveRateCapSummaryResponse> getActiveRateCaps(
             @RequestParam(defaultValue = "PEN") String currency) {

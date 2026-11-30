@@ -1,6 +1,7 @@
 package com.credi.iam.interfaces.rest;
 
 import com.credi.shared.infrastructure.config.ClockConfig;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -41,6 +42,7 @@ public class HealthController {
      *
      * @return status payload with {@code status}, {@code serverTime}, {@code operationalDate}, and {@code fixedClock}
      */
+    @SecurityRequirements
     @GetMapping({"/api/health", "/actuator/health"})
     public ResponseEntity<Map<String, Object>> health() {
         boolean fixedClock = clock.getClass().getSimpleName().contains("Fixed");

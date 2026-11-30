@@ -7,6 +7,7 @@ import com.credi.store.application.dto.CreateStoreAffiliationRequest;
 import com.credi.store.application.dto.CreateStoreAffiliationResponse;
 import com.credi.store.application.dto.StoreAffiliationStatusResponse;
 import com.credi.store.application.dto.VerifyAffiliationRequest;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Clock;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/public/affiliations")
+@SecurityRequirements
 public class PublicAffiliationController {
 
     private final StoreAffiliationService storeAffiliationService;

@@ -6,6 +6,7 @@ import com.credi.iam.domain.repository.SolicitudCuentaRepository;
 import com.credi.iam.infrastructure.security.LoginRateLimiter;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
 import com.credi.shared.infrastructure.config.ClockConfig;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.util.Objects;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/public/account-requests")
+@SecurityRequirements
 public class PublicAccountRequestController {
 
     private final SolicitudCuentaRepository solicitudCuentaRepository;

@@ -742,6 +742,30 @@ class CutOffServiceTest {
         }
 
         /**
+         * Verifies a past cycleDate that is not the client's own cut-off day creates no early statement.
+         */
+        @Test
+        @DisplayName("Should not generate early statements when cycleDate is not the client cut-off day")
+        void shouldSkipClientsWhoseOwnCutoffDayDoesNotMatchCycleDate() {
+            // Arrange
+            Cliente activeClient = mockCliente(storeId, ClientStatus.ACTIVO);
+            UUID activeId = UUID.randomUUID();
+            when(activeClient.getIdCliente()).thenReturn(activeId);
+            when(clienteRepository.findByStoreIdOrderByCodigoClienteAsc(storeId))
+                    .thenReturn(List.of(activeClient));
+            when(corteRepository.findByClienteIdInOrderByFechaHoraCorteDesc(List.of(activeId)))
+                    .thenReturn(List.of());
+            CondicionCrediticia cond = mockCondicion();
+            when(clientBalanceService.requireActiveCondition(activeId)).thenReturn(cond);
+
+            // Act
+            service.generateCutoffs(new GenerateCutoffsRequest("2026-11-09", null));
+
+            // Assert
+            verify(corteRepository, never()).save(any(Corte.class));
+        }
+
+        /**
          * Verifies getCutoffDetail for a PAGADO cut-off uses persisted Pago moratory interest.
          */
         @Test

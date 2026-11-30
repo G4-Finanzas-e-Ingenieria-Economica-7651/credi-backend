@@ -144,7 +144,8 @@ public class CutOffService {
             clientIds.add(client.getIdCliente());
         }
 
-        LocalDate today = LocalDate.now(clock);
+        LocalDateTime nowTs = LocalDateTime.now(clock);
+        LocalDate today = nowTs.toLocalDate();
         LocalDate requestedDate = (cycleDateParam != null && !cycleDateParam.isBlank())
                 ? parseDate(cycleDateParam)
                 : null;
@@ -152,7 +153,7 @@ public class CutOffService {
 
         Map<UUID, CondicionCrediticia> activeConditionsByClient = new HashMap<>();
         List<String> availableCycles = buildAvailableCycles(
-                clients, storeCortes, today, activeConditionsByClient);
+                clients, storeCortes, nowTs, activeConditionsByClient);
 
         LocalDate selectedDate = resolveSelectedCycleDate(
                 requestedDate, availableCycles, today);
@@ -211,7 +212,7 @@ public class CutOffService {
                 : cycleCortes.get(0).getFechaHoraCorte();
         LocalDate paymentDueDate = cycleCortes.isEmpty()
                 ? selectedDate
-                : cycleCortes.get(0).getFechaPago();
+                : cycleCortes.stream().map(Corte::getFechaPago).min(Comparator.naturalOrder()).orElse(selectedDate);
 
         return new CutoffOverviewResponse(
                 cycleDateTime,
@@ -232,6 +233,22 @@ public class CutOffService {
      */
     @Transactional
     public CutoffOverviewResponse generateCutoffs(GenerateCutoffsRequest request) {
+        return generateCutoffsInternal(request, null);
+    }
+
+    /**
+     * Generates or refreshes the statement of a single client for an already closed cycle, used when a late
+     * offline purchase lands in a billed cycle.
+     *
+     * @param clientId client UUID
+     * @param cycleDate closed cycle date
+     */
+    @Transactional
+    public void generateForClient(UUID clientId, LocalDate cycleDate) {
+        generateCutoffsInternal(new GenerateCutoffsRequest(cycleDate.toString(), null), clientId);
+    }
+
+    private CutoffOverviewResponse generateCutoffsInternal(GenerateCutoffsRequest request, UUID onlyClientId) {
         UUID storeId = TenantContext.requireStoreId(null);
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate today = now.toLocalDate();
@@ -264,12 +281,16 @@ public class CutOffService {
         LocalDate firstResolvedCycleDate = null;
 
         for (Cliente cliente : clients) {
-            if (cliente.getEstado() == ClientStatus.INACTIVO) {
+            if (cliente.getEstado() == ClientStatus.INACTIVO
+                    || (onlyClientId != null && !onlyClientId.equals(cliente.getIdCliente()))) {
                 continue;
             }
             CondicionCrediticia cond = clientBalanceService.requireActiveCondition(cliente.getIdCliente());
             LocalDateTime cycleCutOff;
             if (targetCycleDate != null) {
+                if (!resolveCycleCutoffTimestamp(targetCycleDate, cond).toLocalDate().equals(targetCycleDate)) {
+                    continue;
+                }
                 cycleCutOff = targetCycleDate.atTime(cond.getHoraCorte());
             } else if (hasReferenceDate) {
                 cycleCutOff = resolveCycleCutoffTimestamp(refDate, cond);
@@ -512,13 +533,12 @@ public class CutOffService {
     private List<String> buildAvailableCycles(
             List<Cliente> clients,
             List<Corte> storeCortes,
-            LocalDate today,
+            LocalDateTime now,
             Map<UUID, CondicionCrediticia> activeConditionsByClient) {
         Set<LocalDate> cycleDateSet = new TreeSet<>(Comparator.reverseOrder());
         for (Corte corte : storeCortes) {
-            LocalDate corteDate = corte.getFechaHoraCorte().toLocalDate();
-            if (!corteDate.isAfter(today)) {
-                cycleDateSet.add(corteDate);
+            if (!corte.getFechaHoraCorte().isAfter(now)) {
+                cycleDateSet.add(corte.getFechaHoraCorte().toLocalDate());
             }
         }
         for (Cliente client : clients) {
@@ -530,11 +550,8 @@ public class CutOffService {
                 continue;
             }
             activeConditionsByClient.put(client.getIdCliente(), cond);
-            LocalDate currentCycleDate = resolveCycleCutoffTimestamp(today, cond).toLocalDate();
-            if (!currentCycleDate.isAfter(today)) {
-                cycleDateSet.add(currentCycleDate);
-            }
-            addUnbilledCycleDates(client.getIdCliente(), cond, today, cycleDateSet);
+            cycleDateSet.add(resolveLatestClosedCutoffTimestamp(now, cond).toLocalDate());
+            addUnbilledCycleDates(client.getIdCliente(), cond, now, cycleDateSet);
         }
         return cycleDateSet.stream()
                 .map(LocalDate::toString)
@@ -544,7 +561,7 @@ public class CutOffService {
     private void addUnbilledCycleDates(
             UUID clientId,
             CondicionCrediticia cond,
-            LocalDate today,
+            LocalDateTime now,
             Set<LocalDate> cycleDateSet) {
         Set<UUID> billedCompraIds = itemCorteRepository.findBilledCompraIdsByClienteId(clientId);
         List<Compra> compras = compraRepository.findByClienteIdClienteOrderByFechaHoraDesc(clientId);
@@ -557,9 +574,8 @@ public class CutOffService {
                         cond.getDiaCorte(),
                         cond.getHoraCorte(),
                         cond.getDiaPago());
-                LocalDate cycleDate = resolution.cutOffDateTime().toLocalDate();
-                if (!cycleDate.isAfter(today)) {
-                    cycleDateSet.add(cycleDate);
+                if (!resolution.cutOffDateTime().isAfter(now)) {
+                    cycleDateSet.add(resolution.cutOffDateTime().toLocalDate());
                 }
             }
         }
@@ -575,7 +591,7 @@ public class CutOffService {
                     && cuota.getFinanciamiento().getCompra() != null
                     && cuota.getFinanciamiento().getCompra().getEstado() == PurchaseStatus.REGISTRADA) {
                 LocalDate cycleDate = resolveCycleCutoffDateForDueDate(cuota.getFechaVencimiento(), cond);
-                if (!cycleDate.isAfter(today)) {
+                if (!cycleDate.atTime(cond.getHoraCorte()).isAfter(now)) {
                     cycleDateSet.add(cycleDate);
                 }
             }

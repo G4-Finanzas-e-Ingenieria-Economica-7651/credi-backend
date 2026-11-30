@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 public class LoginRateLimiter {
 
     private static final int IP_SPRAY_MULTIPLIER = 3;
+    private static final int ACCOUNT_DISTRIBUTED_MULTIPLIER = 4;
 
     private final Clock clock;
     private final int loginMaxAttempts;
@@ -75,7 +76,12 @@ public class LoginRateLimiter {
         Instant now = Instant.now(clock);
         String idKey = identifierKey(identifier);
         if (idKey != null) {
-            enforceNotLocked(idKey, now, "Demasiados intentos fallidos para esta cuenta. Intenta más tarde.");
+            String message = "Demasiados intentos fallidos para esta cuenta. Intenta más tarde.";
+            enforceNotLocked(idKey, now, message);
+            String pairKey = pairKey(idKey, clientIp);
+            if (pairKey != null) {
+                enforceNotLocked(pairKey, now, message);
+            }
         }
         String ipKey = ipKey(clientIp);
         if (ipKey != null) {
@@ -93,7 +99,9 @@ public class LoginRateLimiter {
         Instant now = Instant.now(clock);
         String idKey = identifierKey(identifier);
         if (idKey != null) {
-            incrementFailure(idKey, loginMaxAttempts, now);
+            String pairKey = pairKey(idKey, clientIp);
+            incrementFailure(pairKey != null ? pairKey : idKey, loginMaxAttempts, now);
+            incrementFailure(idKey, loginMaxAttempts * ACCOUNT_DISTRIBUTED_MULTIPLIER, now);
         }
         String ipKey = ipKey(clientIp);
         if (ipKey != null) {
@@ -111,6 +119,10 @@ public class LoginRateLimiter {
         String idKey = identifierKey(identifier);
         if (idKey != null) {
             loginBuckets.remove(idKey);
+            String pairKey = pairKey(idKey, clientIp);
+            if (pairKey != null) {
+                loginBuckets.remove(pairKey);
+            }
         }
         String ipKey = ipKey(clientIp);
         if (ipKey != null) {
@@ -200,6 +212,11 @@ public class LoginRateLimiter {
             return null;
         }
         return "id:" + identifier.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String pairKey(String idKey, String clientIp) {
+        String ip = normalizeIp(clientIp);
+        return ip != null ? "pair:" + idKey + "|" + ip : null;
     }
 
     private String ipKey(String clientIp) {

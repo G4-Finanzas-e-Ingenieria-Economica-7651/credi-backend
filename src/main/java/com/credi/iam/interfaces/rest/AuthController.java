@@ -8,6 +8,7 @@ import com.credi.iam.application.dto.LoginRequest;
 import com.credi.iam.application.dto.RecoverPasswordRequest;
 import com.credi.iam.application.dto.RecoverPasswordResponse;
 import com.credi.iam.infrastructure.security.LoginRateLimiter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Objects;
@@ -43,6 +44,7 @@ public class AuthController {
      * @param httpRequest servlet request used to extract client IP for rate limiting
      * @return HTTP 200 containing the JWT bearer token and user session details
      */
+    @SecurityRequirements
     @PostMapping("/login")
     public ResponseEntity<AuthSessionResponse> login(
             @Valid @RequestBody LoginRequest request,
@@ -66,6 +68,7 @@ public class AuthController {
      * @param request recovery identifier payload
      * @return HTTP 200 with non-secret recovery instructions
      */
+    @SecurityRequirements
     @PostMapping("/recover-request")
     public ResponseEntity<RecoverPasswordResponse> recoverRequest(
             @Valid @RequestBody RecoverPasswordRequest request) {

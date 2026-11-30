@@ -1,6 +1,7 @@
 package com.credi.credit.application;
 
 import com.credi.audit.AuditLogService;
+import com.credi.billing.application.CutOffService;
 import com.credi.credit.application.dto.CreatePurchaseRequest;
 import com.credi.credit.application.dto.InstallmentScheduleItemResponse;
 import com.credi.credit.application.dto.PurchaseCartItemRequest;
@@ -50,6 +51,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,6 +78,17 @@ public class PurchaseService {
     private final AuditLogService auditLogService;
     private final Clock clock;
     private final long offlineSyncMaxHours;
+    private CutOffService cutOffService;
+
+    /**
+     * Wires the cut-off service used to bill late offline purchases landing in closed cycles.
+     *
+     * @param cutOffService cut-off generation service
+     */
+    @Autowired(required = false)
+    public void setCutOffService(@Lazy CutOffService cutOffService) {
+        this.cutOffService = cutOffService;
+    }
 
     /**
      * Constructs the point-of-sale purchase service with the default 72-hour offline sync window.
@@ -383,6 +396,17 @@ public class PurchaseService {
                         "modalidad", savedCompra.getModalidad().name(),
                         "cuotas", savedCompra.getNumeroCuotas(),
                         "total", savedCompra.getTotalCredito()));
+
+        if (Boolean.TRUE.equals(request.offlineSync())
+                && savedCompra.getModalidad() == PurchaseModality.PAGO_UNICO
+                && cutOffService != null) {
+            LocalDateTime cycleCutOff = CommercialCalendar.resolveCycleForPurchase(
+                    savedCompra.getFechaHora(), cond.getDiaCorte(), cond.getHoraCorte(), cond.getDiaPago())
+                    .cutOffDateTime();
+            if (!cycleCutOff.isAfter(LocalDateTime.now(clock))) {
+                cutOffService.generateForClient(cliente.getIdCliente(), cycleCutOff.toLocalDate());
+            }
+        }
 
         clientBalanceService.invalidateExposureCache(cliente.getIdCliente());
         ClientBalanceService.ClientExposureSnapshot updatedExposure =

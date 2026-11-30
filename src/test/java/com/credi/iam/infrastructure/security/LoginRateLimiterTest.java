@@ -64,6 +64,29 @@ class LoginRateLimiterTest {
     class BadPathTests {
 
         /**
+         * Verifies an attacker IP cannot lock the victim out from another IP, while a distributed attack still can.
+         */
+        @Test
+        void lockoutIsPerIdentifierAndIpWithDistributedCap() {
+            // Arrange
+            MutableClock clock = mutableClock(Instant.parse("2026-11-10T10:00:00Z"));
+            LoginRateLimiter limiter = new LoginRateLimiter(clock, 5, 15, 3, 60);
+
+            // Act
+            for (int i = 0; i < 5; i++) {
+                limiter.recordLoginFailure("victim@credi.pe", "198.51.100.1");
+            }
+            limiter.checkLoginAllowed("victim@credi.pe", "203.0.113.9");
+            for (int i = 0; i < 20; i++) {
+                limiter.recordLoginFailure("victim@credi.pe", "192.0.2." + i);
+            }
+            Throwable distributed = catchThrowable(() -> limiter.checkLoginAllowed("victim@credi.pe", "203.0.113.9"));
+
+            // Assert
+            assertThat(distributed).isInstanceOf(TooManyRequestsException.class);
+        }
+
+        /**
          * Verifies identifier lockout triggers after 5 failures while other users on the same IP remain unlocked,
          * and IP spray lockout triggers after 15 failures across accounts.
          */

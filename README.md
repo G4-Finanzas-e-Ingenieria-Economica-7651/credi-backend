@@ -2,19 +2,35 @@
 
 API REST multi-tenant de credito vecinal para bodegas de barrio en Peru (SI642 Finanzas e Ingenieria Economica).
 
-## Tecnologias principales
-- Java 21 y Spring Boot 3.5.7
-- PostgreSQL 16 con migraciones Flyway (`V1` a `V5`)
-- Autenticacion JWT sin estado, RBAC, control de tasa maxima BCRP e imputacion legal (Arts. 1221 y 1257 C.C.)
-- Motor financiero determinista en base 360/30 (`Clock` inyectable)
+## Tecnologías
+- Java 21, Spring Boot 3.5.7 (Spring Web, Spring Data JPA, Spring Security + JWT jjwt 0.12.6, Bean Validation)
+- PostgreSQL 16 + Flyway (`V1` a `V5`), documentación OpenAPI con springdoc (Swagger UI)
+- JUnit 5, JaCoCo y Checkstyle
+- Docker (Eclipse Temurin 21 Alpine)
+- Reglas: RBAC, tope BCRP, imputación legal (Arts. 1221 y 1257 C.C.), motor financiero determinista base 360/30 (`Clock` inyectable)
 
 ## Pruebas y calidad local
-
 ```powershell
-.\mvnw.cmd clean test jacoco:report checkstyle:check
+.\mvnw.cmd clean test jacoco:report checkstyle:check   # 345 pruebas
 ```
 
-## Despliegue en Render (Blueprint)
+## Despliegue en la nube (Render)
+- Frontend (Static Site): https://credi-frontend-frhm.onrender.com
+- Backend (Web Service Docker): https://credi-backend-5fir.onrender.com
+  - Healthcheck: https://credi-backend-5fir.onrender.com/api/health
+  - Topes BCRP vigentes: https://credi-backend-5fir.onrender.com/api/rate-caps/active?currency=PEN
+  - Swagger UI: https://credi-backend-5fir.onrender.com/swagger/index.html
+- Base de datos: PostgreSQL 16 gestionado en Render (`credi-postgres`, Oregon, Flyway V1 a V5); proyecto respaldo en Supabase us-east-1.
+
+## Credenciales demo
+| Perfil | Usuario | Clave |
+|---|---|---|
+| Tienda (Bodega Don José) | admin@donjose.pe | TiendaDonJose2026! |
+| Cliente (con corte vencido) | maria.mendoza | ClienteMaria2026! |
+| Cliente (al día) | carlos.ramos | ClienteCarlos2026! |
+| Admin del sistema | admin@credi.pe | AdminCredi2026! |
+
+## Blueprint de Render (`render.yaml`)
 
 Este repositorio incluye `render.yaml` para aprovisionar automaticamente:
 1. Base de datos PostgreSQL gestionada (`credi-postgres`).

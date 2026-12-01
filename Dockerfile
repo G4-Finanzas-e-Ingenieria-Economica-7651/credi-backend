@@ -24,6 +24,7 @@ USER credi:credi
 
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
 ENV UPLOAD_DIR="/app/uploads"
+ENV TZ="America/Lima"
 
 EXPOSE 8080
 

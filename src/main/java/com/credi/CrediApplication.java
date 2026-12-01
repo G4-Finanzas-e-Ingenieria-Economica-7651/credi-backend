@@ -1,5 +1,7 @@
 package com.credi;
 
+import com.credi.shared.infrastructure.config.ClockConfig;
+import java.util.TimeZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -19,11 +21,13 @@ public class CrediApplication {
     }
 
     /**
-     * Launches the Spring Boot application context.
+     * Pins the JVM default timezone to {@code America/Lima} (so {@code TIMESTAMP} columns read the same on any host)
+     * and launches the Spring Boot application context.
      *
      * @param args command-line arguments passed to the JVM process
      */
     public static void main(String[] args) {
+        TimeZone.setDefault(TimeZone.getTimeZone(ClockConfig.LIMA_ZONE));
         SpringApplication.run(CrediApplication.class, args);
     }
 }

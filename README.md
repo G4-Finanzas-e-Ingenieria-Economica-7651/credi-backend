@@ -43,11 +43,12 @@ Variables principales de entorno:
 - `JWT_SECRET` (clave HS256 generada automaticamente en Render)
 - `CORS_ALLOWED_ORIGINS` (URL del frontend desplegado)
 - `CREDI_CLOCK_FIXED_INSTANT` (opcional para demo determinista; vacio en produccion real)
+- `CREDI_CLOCK_FIXED_DATE` (opcional, `yyyy-MM-dd`: fija solo la fecha y deja la hora real de Lima; se ignora si hay `CREDI_CLOCK_FIXED_INSTANT`)
 - `CREDI_DEMO_ENABLED` y `CREDI_DEMO_KEY` (opcionales, modo presentador; ver abajo)
 
 ## Modo presentador (reinicio de la base para demos)
 Con `CREDI_DEMO_ENABLED=true` y una `CREDI_DEMO_KEY` de al menos 12 caracteres se habilita `/api/demo/**` (oculto en Swagger; cada llamada exige el header `X-Demo-Key`). Sin esas variables responde 404. Los intentos con clave incorrecta se limitan por IP (10 por minuto). La exportación completa `GET /api/demo/snapshot` solo existe con `CREDI_DEMO_SNAPSHOT_ENABLED=true` (para regenerar `baseline-seed.json` en local).
-- `POST /api/demo/reset`: restaura los datos semilla (`src/main/resources/demo/baseline-seed.json`).
+- `POST /api/demo/reset`: restaura los datos semilla (`src/main/resources/demo/baseline-seed.json`). Con `CREDI_DEMO_BASELINE=expo` restaura `baseline-expo.json`: la misma historia movida 23 días (para usar con `CREDI_CLOCK_FIXED_DATE=2026-12-03`, días de corte 17 y pago 28, mismas cifras) más CLI-005 con un ciclo cerrado el 02/12 para generar su lista en vivo. Se regenera con `python scripts/demo/build-expo-baseline.py`.
 - `PUT /api/demo/checkpoints/{nombre}?step=N` y `POST /api/demo/checkpoints/{nombre}/restore`: guardan y restauran puntos intermedios (la consola `/demo` del frontend los usa por paso).
 - `GET /api/demo/status` y `GET /api/demo/snapshot`.
 

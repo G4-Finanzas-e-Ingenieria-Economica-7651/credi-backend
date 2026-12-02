@@ -30,6 +30,7 @@ spring:
 credi:
   clock:
     fixed-instant: ${CREDI_CLOCK_FIXED_INSTANT:}
+    fixed-date: ${CREDI_CLOCK_FIXED_DATE:}
   jwt:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}

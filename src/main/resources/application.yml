@@ -30,6 +30,7 @@ server:
 credi:
   clock:
     fixed-instant: ${CREDI_CLOCK_FIXED_INSTANT:}
+    fixed-date: ${CREDI_CLOCK_FIXED_DATE:}
   jwt:
     secret: ${JWT_SECRET:credi-dev-local-super-secret-key-256-bits-minimum-2026}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
@@ -49,6 +50,7 @@ credi:
     enabled: ${CREDI_DEMO_ENABLED:false}
     key: ${CREDI_DEMO_KEY:}
     snapshot-enabled: ${CREDI_DEMO_SNAPSHOT_ENABLED:false}
+    baseline: ${CREDI_DEMO_BASELINE:seed}
 
 springdoc:
   api-docs:

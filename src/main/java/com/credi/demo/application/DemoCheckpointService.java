@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -47,6 +48,7 @@ public class DemoCheckpointService {
     public static final String SEED_CHECKPOINT = "semilla";
 
     static final String BASELINE_RESOURCE = "demo/baseline-seed.json";
+    static final String EXPO_BASELINE_RESOURCE = "demo/baseline-expo.json";
     static final Set<String> EXCLUDED_TABLES = Set.of("flyway_schema_history", "demo_punto_control");
     static final Set<String> REQUIRED_TABLES = Set.of("cliente", "compra", "pago", "usuario");
 
@@ -79,6 +81,8 @@ public class DemoCheckpointService {
      * @param clientExposureCache exposure cache cleared after each restore
      * @param loginRateLimiter limiter reset after each restore
      * @param clock business clock used to timestamp the audit entry
+     * @param baseline baseline name: {@code seed} (default) or {@code expo}
+     * @throws IllegalArgumentException if {@code baseline} is not a known baseline name
      */
     @Autowired
     public DemoCheckpointService(
@@ -86,9 +90,10 @@ public class DemoCheckpointService {
             PlatformTransactionManager transactionManager,
             ClientExposureCache clientExposureCache,
             LoginRateLimiter loginRateLimiter,
-            Clock clock) {
+            Clock clock,
+            @Value("${credi.demo.baseline:seed}") String baseline) {
         this(jdbc, transactionManager, clientExposureCache, loginRateLimiter, clock,
-                DemoCheckpointService::loadBaselineFromClasspath);
+                classpathBaselineLoader(resolveBaselineResource(baseline)));
     }
 
     /**
@@ -384,11 +389,29 @@ public class DemoCheckpointService {
         return "\"" + requireIdentifier(identifier) + "\"";
     }
 
-    private static String loadBaselineFromClasspath() {
-        try {
-            return new ClassPathResource(BASELINE_RESOURCE).getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            throw new UncheckedIOException("Demo baseline not found: " + BASELINE_RESOURCE, ex);
-        }
+    /**
+     * Maps a baseline name to its classpath resource.
+     *
+     * @param baseline {@code seed} (or blank) for the Flyway seed, {@code expo} for the expo data
+     * @return classpath resource path
+     * @throws IllegalArgumentException if the name is unknown
+     */
+    static String resolveBaselineResource(String baseline) {
+        String name = baseline == null ? "" : baseline.trim().toLowerCase(Locale.ROOT);
+        return switch (name) {
+            case "", "seed" -> BASELINE_RESOURCE;
+            case "expo" -> EXPO_BASELINE_RESOURCE;
+            default -> throw new IllegalArgumentException("Unknown credi.demo.baseline: " + baseline);
+        };
+    }
+
+    private static Supplier<String> classpathBaselineLoader(String resource) {
+        return () -> {
+            try {
+                return new ClassPathResource(resource).getContentAsString(StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                throw new UncheckedIOException("Demo baseline not found: " + resource, ex);
+            }
+        };
     }
 }

@@ -1,7 +1,10 @@
 package com.credi.billing.application.dto;
 
 import com.credi.billing.domain.model.PaymentMethod;
+import com.credi.shared.domain.validation.InputValidation;
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,6 +34,13 @@ public record EarlySettlementRequest(
         LocalDate paymentDate) {
 
     /**
+     * Normalizes leading and trailing whitespace on {@code operationNumber}.
+     */
+    public EarlySettlementRequest {
+        operationNumber = InputValidation.trim(operationNumber);
+    }
+
+    /**
      * Backward-compatible constructor defaulting {@code paymentDate} to {@code null}.
      *
      * @param targetType obligation target discriminator
@@ -46,5 +56,19 @@ public record EarlySettlementRequest(
             PaymentMethod paymentMethod,
             String operationNumber) {
         this(targetType, targetId, amountReceived, paymentMethod, operationNumber, null);
+    }
+
+    /**
+     * Requires a valid 4-to-30 character operation number when paying via {@code YAPE_PLIN} or {@code POS}.
+     *
+     * @return {@code true} if cash/null method or valid electronic operation reference
+     */
+    @JsonIgnore
+    @AssertTrue(message = InputValidation.OPERATION_NUMBER_MESSAGE)
+    public boolean isOperationNumberValidForMethod() {
+        if (paymentMethod != PaymentMethod.YAPE_PLIN && paymentMethod != PaymentMethod.POS) {
+            return true;
+        }
+        return InputValidation.isValidOperationNumber(operationNumber);
     }
 }

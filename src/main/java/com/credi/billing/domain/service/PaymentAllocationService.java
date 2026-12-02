@@ -4,6 +4,7 @@ import com.credi.billing.domain.model.Corte;
 import com.credi.billing.domain.model.CutoffStatus;
 import com.credi.billing.domain.model.PaymentMethod;
 import com.credi.shared.domain.exception.BusinessRuleViolationException;
+import com.credi.shared.domain.validation.InputValidation;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
@@ -165,6 +166,11 @@ public class PaymentAllocationService {
                 throw new BusinessRuleViolationException(
                         "OPERATION_NUMBER_TOO_LONG",
                         "Operation reference number must not exceed 30 characters.");
+            }
+            if (!InputValidation.isValidOperationNumber(trimmed)) {
+                throw new BusinessRuleViolationException(
+                        "INVALID_OPERATION_NUMBER",
+                        InputValidation.OPERATION_NUMBER_MESSAGE);
             }
             return trimmed;
         }

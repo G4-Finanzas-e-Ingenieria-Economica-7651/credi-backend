@@ -23,6 +23,7 @@ import com.credi.iam.domain.repository.UsuarioRepository;
 import com.credi.iam.infrastructure.security.PasswordGenerator;
 import com.credi.shared.domain.exception.BusinessRuleViolationException;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
+import com.credi.shared.domain.validation.InputValidation;
 import com.credi.shared.domain.valueobject.InterestRate;
 import com.credi.shared.domain.valueobject.RateType;
 import com.credi.shared.infrastructure.security.TenantContext;
@@ -41,7 +42,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -56,9 +56,6 @@ public class ClientCreditService {
 
     private static final int MIN_INSTALLMENTS = 1;
     private static final int MAX_INSTALLMENTS = 12;
-    private static final Pattern DNI_PATTERN = Pattern.compile("^\\d{8}$");
-    private static final Pattern CE_PATTERN = Pattern.compile("^[A-Za-z0-9]{9,12}$");
-    private static final Pattern OTHER_DOC_PATTERN = Pattern.compile("^[A-Za-z0-9-]{6,20}$");
 
     private final ClienteRepository clienteRepository;
     private final CondicionCrediticiaRepository condicionRepository;
@@ -187,8 +184,13 @@ public class ClientCreditService {
         CreditConditionInputDto condInput = request.creditCondition();
         validateClientConditionRules(condInput);
 
-        String docNumber = request.documentNumber().trim();
+        String docNumber = request.documentNumber() == null ? "" : request.documentNumber().trim();
         validateDocumentNumber(request.documentType(), docNumber);
+        String firstName = InputValidation.requireValidPersonName(request.firstName(), "nombres");
+        String lastName = InputValidation.requireValidPersonName(request.lastName(), "apellidos");
+        String phone = InputValidation.requireValidPeruvianPhone(request.phone());
+        String username = InputValidation.requireValidUsername(request.username()).toLowerCase(Locale.ROOT);
+
         if (clienteRepository.existsByStoreIdAndTipoDocumentoAndNumeroDocumento(
                 storeId, request.documentType(), docNumber)) {
             throw new BusinessRuleViolationException(
@@ -196,7 +198,6 @@ public class ClientCreditService {
                     "Ya existe un cliente registrado con " + request.documentType() + " " + docNumber + ".");
         }
 
-        String username = request.username().trim().toLowerCase(Locale.ROOT);
         if (usuarioRepository.existsByCorreoIgnoreCase(username)) {
             throw new BusinessRuleViolationException(
                     "DUPLICATE_USERNAME",
@@ -208,7 +209,7 @@ public class ClientCreditService {
 
         LocalDateTime now = LocalDateTime.now(clock);
         String temporaryPassword = passwordGenerator.generateTemporaryPassword();
-        String fullName = request.firstName().trim() + " " + request.lastName().trim();
+        String fullName = firstName + " " + lastName;
 
         Usuario user = new Usuario(
                 clientRole,
@@ -228,10 +229,10 @@ public class ClientCreditService {
                 clientCode,
                 request.documentType(),
                 docNumber,
-                request.firstName().trim(),
-                request.lastName().trim(),
-                request.phone().trim(),
-                trimToNull(request.address()),
+                firstName,
+                lastName,
+                phone,
+                InputValidation.trimToNull(request.address()),
                 ClientStatus.ACTIVO,
                 now);
         Cliente savedClient = clienteRepository.save(cliente);
@@ -267,10 +268,14 @@ public class ClientCreditService {
         CreditConditionInputDto condInput = request.creditCondition();
         validateClientConditionRules(condInput);
 
-        cliente.setNombres(request.firstName().trim());
-        cliente.setApellidos(request.lastName().trim());
-        cliente.setTelefono(request.phone().trim());
-        cliente.setDireccion(trimToNull(request.address()));
+        String firstName = InputValidation.requireValidPersonName(request.firstName(), "nombres");
+        String lastName = InputValidation.requireValidPersonName(request.lastName(), "apellidos");
+        String phone = InputValidation.requireValidPeruvianPhone(request.phone());
+
+        cliente.setNombres(firstName);
+        cliente.setApellidos(lastName);
+        cliente.setTelefono(phone);
+        cliente.setDireccion(InputValidation.trimToNull(request.address()));
         Cliente savedClient = clienteRepository.save(cliente);
 
         if (savedClient.getUserId() != null) {
@@ -338,9 +343,9 @@ public class ClientCreditService {
 
     private void validateDocumentNumber(DocumentType documentType, String docNumber) {
         boolean valid = switch (documentType) {
-            case DNI -> DNI_PATTERN.matcher(docNumber).matches();
-            case CE -> CE_PATTERN.matcher(docNumber).matches();
-            case OTRO -> OTHER_DOC_PATTERN.matcher(docNumber).matches();
+            case DNI -> InputValidation.DNI_PATTERN.matcher(docNumber).matches();
+            case CE -> InputValidation.CE_PATTERN.matcher(docNumber).matches();
+            case OTRO -> InputValidation.OTHER_DOC_PATTERN.matcher(docNumber).matches();
         };
         if (!valid) {
             String message = switch (documentType) {
@@ -507,12 +512,5 @@ public class ClientCreditService {
         return usuarioRepository.findById(cliente.getUserId())
                 .map(Usuario::getCorreo)
                 .orElse("");
-    }
-
-    private String trimToNull(String value) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        return value.trim();
     }
 }

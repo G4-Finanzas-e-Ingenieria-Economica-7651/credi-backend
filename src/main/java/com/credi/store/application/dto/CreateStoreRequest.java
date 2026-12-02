@@ -1,5 +1,6 @@
 package com.credi.store.application.dto;
 
+import com.credi.shared.domain.validation.InputValidation;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -25,10 +26,29 @@ public record CreateStoreRequest(
         @Size(max = 120) String commercialName,
         @NotBlank(message = "El giro comercial es obligatorio.") @Size(max = 80) String businessLine,
         @NotBlank(message = "La dirección es obligatoria.") @Size(max = 200) String address,
-        @NotBlank(message = "El teléfono es obligatorio.") @Size(max = 20) String phone,
+        @NotBlank(message = "El teléfono es obligatorio.")
+        @Size(max = 20)
+        @Pattern(regexp = InputValidation.PERUVIAN_PHONE_REGEX, message = InputValidation.PERUVIAN_PHONE_MESSAGE)
+        String phone,
         @NotBlank(message = "El correo del administrador es obligatorio.")
         @Email(message = "Ingresa un correo electrónico válido.")
         @Size(max = 254)
         String adminEmail,
-        @Size(max = 150) String adminFullName) {
+        @Size(max = 120)
+        @Pattern(regexp = InputValidation.PERSON_NAME_REGEX, message = InputValidation.PERSON_NAME_MESSAGE)
+        String adminFullName) {
+
+    /**
+     * Normalizes leading and trailing whitespace on string inputs before validation.
+     */
+    public CreateStoreRequest {
+        ruc = InputValidation.trim(ruc);
+        businessName = InputValidation.trim(businessName);
+        commercialName = InputValidation.trim(commercialName);
+        businessLine = InputValidation.trim(businessLine);
+        address = InputValidation.trim(address);
+        phone = InputValidation.trim(phone);
+        adminEmail = InputValidation.trim(adminEmail);
+        adminFullName = InputValidation.trimToNull(adminFullName);
+    }
 }

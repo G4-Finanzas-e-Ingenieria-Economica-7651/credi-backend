@@ -543,6 +543,53 @@ class ClientCreditServiceTest {
                     .isInstanceOf(BusinessRuleViolationException.class)
                     .hasFieldOrPropertyWithValue("errorCode", "MORA_CAP_DAYS_REQUIRED");
         }
+
+        /**
+         * Verifies invalid phone numbers, names with digits, and invalid usernames fail service validation.
+         */
+        @Test
+        void createAndUpdateClientRejectInvalidPhoneNameAndUsername() {
+            // Arrange
+            CreditConditionInputDto validCond = validConditionInput(
+                    new BigDecimal("0.1850"), new BigDecimal("0.0350"));
+            when(rateCapService.getActiveMaxTea(CurrencyCode.PEN, RateKind.COMPENSATORIA))
+                    .thenReturn(new BigDecimal("1.1000"));
+            when(rateCapService.getActiveMaxTea(CurrencyCode.PEN, RateKind.MORATORIA))
+                    .thenReturn(new BigDecimal("0.1500"));
+
+            UUID clientId = UUID.randomUUID();
+            Cliente existing = new Cliente(
+                    STORE_A, null, "CLI-001", DocumentType.DNI, "12345678",
+                    "Luis", "Perez", "999888777", null, ClientStatus.ACTIVO, LocalDateTime.now(FIXED_CLOCK));
+            when(clienteRepository.findById(clientId)).thenReturn(Optional.of(existing));
+
+            // Act
+            Throwable badPhone = catchThrowable(() -> service.createClient(new CreateClientRequest(
+                    DocumentType.DNI, "12345678", "Maria", "Mendoza", "+51 987 654 321sasd",
+                    null, "maria.mendoza", validCond)));
+            Throwable badName = catchThrowable(() -> service.createClient(new CreateClientRequest(
+                    DocumentType.DNI, "12345678", "Maria123", "Mendoza", "+51 987 654 321",
+                    null, "maria.mendoza", validCond)));
+            Throwable badUser = catchThrowable(() -> service.createClient(new CreateClientRequest(
+                    DocumentType.DNI, "12345678", "Maria", "Mendoza", "987654321",
+                    null, "maria mendoza!", validCond)));
+            Throwable badUpdateName = catchThrowable(() -> service.updateClient(clientId, new UpdateClientRequest(
+                    "Maria123", "Mendoza", "987654321", null, validCond)));
+
+            // Assert
+            assertThat(badPhone)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_PHONE");
+            assertThat(badName)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_PERSON_NAME");
+            assertThat(badUser)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_USERNAME");
+            assertThat(badUpdateName)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_PERSON_NAME");
+        }
     }
 
     /**

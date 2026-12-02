@@ -1,9 +1,13 @@
 package com.credi.store.application.dto;
 
+import com.credi.shared.domain.validation.InputValidation;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
@@ -23,7 +27,10 @@ import java.math.BigDecimal;
  * @param imageUrl optional safe image URL ({@code /assets/products/...}, {@code /uploads/...}, or base64 data URI)
  */
 public record SaveProductRequest(
-        @NotBlank(message = "El código es obligatorio.") @Size(max = 30) String code,
+        @NotBlank(message = "El código es obligatorio.")
+        @Size(min = 2, max = 30, message = InputValidation.PRODUCT_CODE_MESSAGE)
+        @Pattern(regexp = InputValidation.PRODUCT_CODE_REGEX, message = InputValidation.PRODUCT_CODE_MESSAGE)
+        String code,
         @NotBlank(message = "La descripción es obligatoria.") @Size(max = 200) String description,
         @Size(max = 100) String brand,
         @Size(max = 150) String provider,
@@ -40,6 +47,18 @@ public record SaveProductRequest(
         Boolean allowsSinglePayment,
         Boolean allowsInstallments,
         String imageUrl) {
+
+    /**
+     * Normalizes leading and trailing whitespace on product metadata fields before validation.
+     */
+    public SaveProductRequest {
+        code = InputValidation.trim(code);
+        description = InputValidation.trim(description);
+        brand = InputValidation.trim(brand);
+        provider = InputValidation.trim(provider);
+        category = InputValidation.trim(category);
+        unitOfMeasure = InputValidation.trim(unitOfMeasure);
+    }
 
     /**
      * Backward-compatible constructor omitting {@code imageUrl}.
@@ -78,5 +97,19 @@ public record SaveProductRequest(
                 allowsSinglePayment,
                 allowsInstallments,
                 null);
+    }
+
+    /**
+     * Validates that credit price is greater than or equal to cash price when both are present.
+     *
+     * @return {@code true} when prices are absent or {@code creditPrice >= cashPrice}
+     */
+    @JsonIgnore
+    @AssertTrue(message = "El precio a crédito debe ser mayor o igual al precio al contado.")
+    public boolean isCreditPriceAtLeastCashPrice() {
+        if (cashPrice == null || creditPrice == null) {
+            return true;
+        }
+        return creditPrice.compareTo(cashPrice) >= 0;
     }
 }

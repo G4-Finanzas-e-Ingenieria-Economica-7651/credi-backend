@@ -184,6 +184,34 @@ class PublicAffiliationControllerTest {
         }
 
         /**
+         * Verifies invalid phone (+51 987 654 321sasd) and owner name with digits (Maria123) fail with HTTP 400.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void rejectsInvalidPhoneAndOwnerNameWith400() throws Exception {
+            // Arrange
+            CreateStoreAffiliationRequest badPhone = new CreateStoreAffiliationRequest(
+                    "20512345678", "Bodega Sol SAC", "Bodega Sol", "Abarrotes",
+                    "Av. Sol 123", "+51 987 654 321sasd", "Ana Torres", "70123456", "ana@sol.pe");
+            CreateStoreAffiliationRequest badOwner = new CreateStoreAffiliationRequest(
+                    "20512345678", "Bodega Sol SAC", "Bodega Sol", "Abarrotes",
+                    "Av. Sol 123", "01 4455667", "Maria123", "70123456", "ana@sol.pe");
+
+            // Act & Assert
+            mockMvc.perform(post("/api/public/affiliations")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badPhone)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/public/affiliations")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badOwner)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+
+        /**
          * Verifies excessive public tracking lookups return HTTP 429 TOO_MANY_REQUESTS with Retry-After.
          *
          * @throws Exception if MockMvc invocation fails

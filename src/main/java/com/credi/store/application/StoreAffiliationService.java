@@ -3,6 +3,7 @@ package com.credi.store.application;
 import com.credi.audit.AuditLogService;
 import com.credi.shared.domain.exception.BusinessRuleViolationException;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
+import com.credi.shared.domain.validation.InputValidation;
 import com.credi.store.application.dto.ApproveAffiliationResponse;
 import com.credi.store.application.dto.CreateStoreAffiliationRequest;
 import com.credi.store.application.dto.CreateStoreAffiliationResponse;
@@ -78,6 +79,9 @@ public class StoreAffiliationService {
      */
     @Transactional
     public CreateStoreAffiliationResponse submitAffiliation(CreateStoreAffiliationRequest request) {
+        String phone = InputValidation.requireValidPeruvianPhone(request.phone());
+        String ownerFullName = InputValidation.requireValidPersonName(
+                request.ownerFullName(), "nombre completo del titular");
         String ruc = request.ruc().trim();
         boolean hasPending = affiliationRepository.existsByRucAndEstadoIn(
                 ruc,
@@ -99,8 +103,8 @@ public class StoreAffiliationService {
                 request.commercialName().trim(),
                 request.category().trim(),
                 request.address().trim(),
-                request.phone().trim(),
-                request.ownerFullName().trim(),
+                phone,
+                ownerFullName,
                 request.ownerDni().trim(),
                 request.ownerEmail().trim().toLowerCase(Locale.ROOT),
                 verificationCode,

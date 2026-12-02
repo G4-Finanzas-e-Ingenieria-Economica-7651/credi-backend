@@ -22,6 +22,7 @@ import com.credi.iam.domain.repository.SolicitudCuentaRepository;
 import com.credi.iam.domain.repository.UsuarioRepository;
 import com.credi.shared.domain.exception.BusinessRuleViolationException;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
+import com.credi.shared.domain.validation.InputValidation;
 import com.credi.shared.infrastructure.security.AuthenticatedPrincipal;
 import com.credi.shared.infrastructure.security.TenantContext;
 import com.credi.store.domain.model.Tienda;
@@ -129,8 +130,8 @@ public class AccountSelfService {
     @Transactional
     public AccountProfileResponse updateMyProfile(UpdateAccountProfileRequest request) {
         Usuario user = loadCurrentUser();
-        String trimmedFullName = request.fullName().trim();
-        String trimmedPhone = request.phone().trim();
+        String trimmedFullName = InputValidation.requireValidPersonName(request.fullName(), "nombre completo");
+        String trimmedPhone = InputValidation.requireValidPeruvianPhone(request.phone());
         String trimmedAddress = request.address().trim();
 
         user.setNombreCompleto(trimmedFullName);

@@ -154,6 +154,44 @@ class ClientCreditControllerTest {
             updateRes.andExpect(status().isOk()).andExpect(jsonPath("$.clientCode").value("CLI-001"));
             patchRes.andExpect(status().isOk()).andExpect(jsonPath("$.id").value(clientId.toString()));
         }
+
+        /**
+         * Verifies accented names, apostrophes, hyphens, Peruvian mobile/landline formats, and CE/OTRO succeed.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void acceptsValidPeruvianPhonesAccentedNamesAndCeOtroDocuments() throws Exception {
+            // Arrange
+            CreditConditionInputDto condInput = new CreditConditionInputDto(
+                    CurrencyCode.PEN, new BigDecimal("500.00"), 6, 25, LocalTime.of(23, 59), 5,
+                    RateType.EFECTIVA, RatePeriod.ANUAL, new BigDecimal("0.1850"), null,
+                    RateType.EFECTIVA, RatePeriod.ANUAL, new BigDecimal("0.0350"), null, true);
+            CreateClientRequest ceReq = new CreateClientRequest(
+                    DocumentType.CE, "  AB12345678  ", "María José", "O'Connor-Pérez",
+                    "  +51 987 654 321  ", "Av. Lima", "maria.jose", condInput);
+            CreateClientRequest landlineOtroReq = new CreateClientRequest(
+                    DocumentType.OTRO, "PAS-998877", "José Ñandú", "Güemes",
+                    "01 4455667", "Av. Lima", "jose.guemes", condInput);
+            ClientDetailResponse detail = new ClientDetailResponse(
+                    UUID.randomUUID(), "CLI-009", DocumentType.CE, "AB12345678", "María José", "O'Connor-Pérez",
+                    "María José O'Connor-Pérez", "+51 987 654 321", "Av. Lima", "maria.jose",
+                    ClientStatus.ACTIVO, ClientHealthStatus.AL_DIA, CurrencyCode.PEN,
+                    new BigDecimal("500.00"), BigDecimal.ZERO, new BigDecimal("500.00"),
+                    0, 25, 5, 6, new BigDecimal("0.1850"), new BigDecimal("0.0142457484"),
+                    UUID.randomUUID(), "Bodega Don Jose", null);
+            when(clientCreditService.createClient(any())).thenReturn(new CreateClientResponse(detail, "Temp#1234"));
+
+            // Act & Assert
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(ceReq)))
+                    .andExpect(status().isCreated());
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(landlineOtroReq)))
+                    .andExpect(status().isCreated());
+        }
     }
 
     /**
@@ -191,6 +229,70 @@ class ClientCreditControllerTest {
             badReq.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
             capReq.andExpect(status().isUnprocessableEntity())
                     .andExpect(jsonPath("$.code").value("BCRP_COMPENSATORY_CAP_EXCEEDED"));
+        }
+
+        /**
+         * Verifies invalid phone, person name with digits, invalid CE/DNI, and invalid username return HTTP 400.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void rejectsInvalidPhoneNameDocumentAndUsernameWith400() throws Exception {
+            // Arrange
+            CreditConditionInputDto cond = new CreditConditionInputDto(
+                    CurrencyCode.PEN, new BigDecimal("500.00"), 6, 25, LocalTime.of(23, 59), 5,
+                    RateType.EFECTIVA, RatePeriod.ANUAL, new BigDecimal("0.1850"), null,
+                    RateType.EFECTIVA, RatePeriod.ANUAL, new BigDecimal("0.0350"), null, true);
+
+            CreateClientRequest badPhone = new CreateClientRequest(
+                    DocumentType.DNI, "72819043", "Maria", "Mendoza", "+51 987 654 321sasd",
+                    "Av. Lima", "maria.mendoza", cond);
+            CreateClientRequest badName = new CreateClientRequest(
+                    DocumentType.DNI, "72819043", "Maria123", "Mendoza", "+51 987 654 321",
+                    "Av. Lima", "maria.mendoza", cond);
+            CreateClientRequest badCe = new CreateClientRequest(
+                    DocumentType.CE, "12345", "María José", "O'Connor-Pérez", "987654321",
+                    "Av. Lima", "maria.jose", cond);
+            CreateClientRequest badDni = new CreateClientRequest(
+                    DocumentType.DNI, "1234", "María", "Mendoza", "987654321",
+                    "Av. Lima", "maria.mendoza", cond);
+            CreateClientRequest badUsername = new CreateClientRequest(
+                    DocumentType.DNI, "72819043", "Maria", "Mendoza", "987654321",
+                    "Av. Lima", "maria mendoza!", cond);
+            UpdateClientRequest badUpdatePhone = new UpdateClientRequest(
+                    "María", "Mendoza", "+51 987 654 321sasd", "Av. Lima", cond);
+
+            // Act & Assert
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badPhone)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badName)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badCe)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badDni)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/clients")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badUsername)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(put("/api/store/clients/" + UUID.randomUUID())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badUpdatePhone)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         }
     }
 

@@ -206,6 +206,42 @@ class ProductCatalogControllerTest {
                     .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                     .andExpect(jsonPath("$.message").value("Unknown property 'unexpected' is not allowed."));
         }
+
+        /**
+         * Verifies invalid product codes and creditPrice below cashPrice return HTTP 400.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void rejectsInvalidProductCodeAndCreditPriceBelowCashPriceWith400() throws Exception {
+            // Arrange
+            SaveProductRequest badCode = new SaveProductRequest(
+                    "A", "Arroz", null, null, "Abarrotes", "Kg",
+                    new BigDecimal("5.00"), new BigDecimal("5.50"), true, false, null);
+            SaveProductRequest badSymbolCode = new SaveProductRequest(
+                    "ELE 001!", "Licuadora", null, null, "Otros", "Unidad",
+                    new BigDecimal("200.00"), new BigDecimal("220.00"), true, true, null);
+            SaveProductRequest creditBelowCash = new SaveProductRequest(
+                    "ELE-099", "Licuadora", null, null, "Otros", "Unidad",
+                    new BigDecimal("220.00"), new BigDecimal("200.00"), true, true, null);
+
+            // Act & Assert
+            mockMvc.perform(post("/api/store/products")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badCode)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/products")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badSymbolCode)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/products")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(creditBelowCash)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
     }
 
     /**

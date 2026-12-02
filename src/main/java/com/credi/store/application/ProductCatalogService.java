@@ -3,6 +3,7 @@ package com.credi.store.application;
 import com.credi.audit.AuditLogService;
 import com.credi.shared.domain.exception.BusinessRuleViolationException;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
+import com.credi.shared.domain.validation.InputValidation;
 import com.credi.shared.infrastructure.security.TenantContext;
 import com.credi.store.application.dto.ProductItemResponse;
 import com.credi.store.application.dto.SaveProductRequest;
@@ -95,7 +96,7 @@ public class ProductCatalogService {
     @Transactional
     public ProductItemResponse createProduct(SaveProductRequest request) {
         UUID storeId = TenantContext.requireStoreId(null);
-        String code = request.code().trim().toUpperCase(Locale.ROOT);
+        String code = InputValidation.requireValidProductCode(request.code()).toUpperCase(Locale.ROOT);
         if (productoRepository.existsByStoreIdAndCodigoIgnoreCase(storeId, code)) {
             throw new BusinessRuleViolationException(
                     "DUPLICATE_PRODUCT_CODE",
@@ -157,7 +158,7 @@ public class ProductCatalogService {
     @Transactional
     public ProductItemResponse updateProduct(UUID productId, SaveProductRequest request) {
         ProductoServicio product = loadOwnedProduct(productId);
-        String newCode = request.code().trim().toUpperCase(Locale.ROOT);
+        String newCode = InputValidation.requireValidProductCode(request.code()).toUpperCase(Locale.ROOT);
         if (!product.getCodigo().equalsIgnoreCase(newCode)
                 && productoRepository.existsByStoreIdAndCodigoIgnoreCase(product.getStoreId(), newCode)) {
             throw new BusinessRuleViolationException(

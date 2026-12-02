@@ -199,7 +199,10 @@ class AdminStoreControllerTest {
             CreateStoreRequest badRuc = new CreateStoreRequest(
                     "123", "Bodega", "Bodega", "Bodega", "Av. Lima", "999", "a@b.pe", "Jose");
             CreateStoreRequest dupRuc = new CreateStoreRequest(
-                    "10459281731", "Bodega", "Bodega", "Bodega", "Av. Lima", "999", "a@b.pe", "Jose");
+                    "10459281731", "Bodega", "Bodega", "Bodega", "Av. Lima", "987654321", "a@b.pe", "Jose");
+            CreateStoreRequest badPhone = new CreateStoreRequest(
+                    "20512345678", "Bodega", "Bodega", "Bodega", "Av. Lima",
+                    "+51 987 654 321sasd", "a@b.pe", "Jose");
             when(adminStoreService.createStore(any()))
                     .thenThrow(new BusinessRuleViolationException("DUPLICATE_RUC", "RUC duplicado"));
 
@@ -210,10 +213,14 @@ class AdminStoreControllerTest {
             var dupRes = mockMvc.perform(post("/api/admin/stores")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(dupRuc)));
+            var badPhoneRes = mockMvc.perform(post("/api/admin/stores")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(badPhone)));
 
             // Assert
             badRes.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
             dupRes.andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DUPLICATE_RUC"));
+            badPhoneRes.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         }
     }
 

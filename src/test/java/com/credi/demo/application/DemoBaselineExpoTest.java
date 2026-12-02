@@ -146,6 +146,24 @@ class DemoBaselineExpoTest {
             assertThat(DemoCheckpointService.resolveBaselineResource("EXPO"))
                     .isEqualTo(DemoCheckpointService.EXPO_BASELINE_RESOURCE);
         }
+
+        /**
+         * Verifies appliance catalog items use dedicated studio JPEG assets in the expo baseline.
+         */
+        @Test
+        void usesDedicatedStudioImagesForAppliances() throws IOException {
+            // Act
+            JsonNode expo = load(DemoCheckpointService.EXPO_BASELINE_RESOURCE).get("tables");
+            Map<String, JsonNode> products = byKey(expo.get("producto_servicio"), "codigo");
+
+            // Assert
+            assertThat(products.get("ELE-001").get("imagen_url").asText())
+                    .isEqualTo("/assets/products/licuadora-oster.jpg");
+            assertThat(products.get("ELE-002").get("imagen_url").asText())
+                    .isEqualTo("/assets/products/cocina-mesa-4h.jpg");
+            assertThat(products.get("ELE-003").get("imagen_url").asText())
+                    .isEqualTo("/assets/products/frigobar-93l.jpg");
+        }
     }
 
     /**

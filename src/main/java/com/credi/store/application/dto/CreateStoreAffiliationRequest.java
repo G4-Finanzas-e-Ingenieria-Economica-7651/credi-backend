@@ -1,5 +1,6 @@
 package com.credi.store.application.dto;
 
+import com.credi.shared.domain.validation.InputValidation;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -36,9 +37,11 @@ public record CreateStoreAffiliationRequest(
         String address,
         @NotBlank(message = "El teléfono es obligatorio.")
         @Size(max = 20, message = "El teléfono no debe superar 20 caracteres.")
+        @Pattern(regexp = InputValidation.PERUVIAN_PHONE_REGEX, message = InputValidation.PERUVIAN_PHONE_MESSAGE)
         String phone,
         @NotBlank(message = "El nombre completo del titular es obligatorio.")
-        @Size(max = 150, message = "El nombre del titular no debe superar 150 caracteres.")
+        @Size(max = 120, message = "El nombre del titular no debe superar 120 caracteres.")
+        @Pattern(regexp = InputValidation.PERSON_NAME_REGEX, message = InputValidation.PERSON_NAME_MESSAGE)
         String ownerFullName,
         @NotBlank(message = "El DNI del titular es obligatorio.")
         @Pattern(regexp = "^[0-9]{8}$", message = "El DNI debe tener exactamente 8 dígitos numéricos.")
@@ -47,4 +50,19 @@ public record CreateStoreAffiliationRequest(
         @Email(message = "Ingresa un correo electrónico válido.")
         @Size(max = 150, message = "El correo no debe superar 150 caracteres.")
         String ownerEmail) {
+
+    /**
+     * Normalizes leading and trailing whitespace on string inputs before validation.
+     */
+    public CreateStoreAffiliationRequest {
+        ruc = InputValidation.trim(ruc);
+        legalName = InputValidation.trim(legalName);
+        commercialName = InputValidation.trim(commercialName);
+        category = InputValidation.trim(category);
+        address = InputValidation.trim(address);
+        phone = InputValidation.trim(phone);
+        ownerFullName = InputValidation.trim(ownerFullName);
+        ownerDni = InputValidation.trim(ownerDni);
+        ownerEmail = InputValidation.trim(ownerEmail);
+    }
 }

@@ -138,6 +138,32 @@ class AccountSelfServiceControllerTest {
             blockedPostRes.andExpect(status().isUnprocessableEntity())
                     .andExpect(jsonPath("$.code").value("PENDING_OBLIGATIONS_BLOCK_CLOSURE"));
         }
+
+        /**
+         * Verifies invalid phone and person name in profile update return HTTP 400.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void rejectsInvalidProfilePhoneAndNameWith400() throws Exception {
+            // Arrange
+            UpdateAccountProfileRequest badPhone = new UpdateAccountProfileRequest(
+                    "Carlos Ramos", "+51 987 654 321sasd", "Av. Lima 123");
+            UpdateAccountProfileRequest badName = new UpdateAccountProfileRequest(
+                    "Maria123", "987654321", "Av. Lima 123");
+
+            // Act & Assert
+            mockMvc.perform(put("/api/account/me")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badPhone)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(put("/api/account/me")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badName)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
     }
 
     /**

@@ -226,6 +226,32 @@ class ProductCatalogServiceTest {
         }
 
         /**
+         * Verifies invalid product codes (too short or containing invalid characters) are rejected.
+         */
+        @Test
+        void createProductRejectsInvalidCodeFormat() {
+            // Arrange
+            SaveProductRequest shortCode = new SaveProductRequest(
+                    "A", "Arroz", null, null, "Abarrotes", "Kg",
+                    new BigDecimal("5.00"), new BigDecimal("5.50"), true, false);
+            SaveProductRequest badCharsCode = new SaveProductRequest(
+                    "ELE 001!", "Licuadora", null, null, "Otros", "Unidad",
+                    new BigDecimal("225.00"), new BigDecimal("240.00"), true, true);
+
+            // Act
+            Throwable shortThrown = catchThrowable(() -> productCatalogService.createProduct(shortCode));
+            Throwable badCharsThrown = catchThrowable(() -> productCatalogService.createProduct(badCharsCode));
+
+            // Assert
+            assertThat(shortThrown)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_PRODUCT_CODE");
+            assertThat(badCharsThrown)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_PRODUCT_CODE");
+        }
+
+        /**
          * Verifies duplicate product codes and disabled payment modalities are rejected.
          */
         @Test

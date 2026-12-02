@@ -10,6 +10,7 @@ import com.credi.iam.domain.repository.UsuarioRepository;
 import com.credi.iam.infrastructure.security.PasswordGenerator;
 import com.credi.shared.domain.exception.BusinessRuleViolationException;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
+import com.credi.shared.domain.validation.InputValidation;
 import com.credi.store.application.dto.CreateStoreRequest;
 import com.credi.store.application.dto.CreateStoreResponse;
 import com.credi.store.application.dto.StoreListResponse;
@@ -117,6 +118,7 @@ public class AdminStoreService {
      */
     @Transactional
     public CreateStoreResponse createStore(CreateStoreRequest request) {
+        String phone = InputValidation.requireValidPeruvianPhone(request.phone());
         String ruc = request.ruc().trim();
         if (tiendaRepository.existsByRuc(ruc)) {
             throw new BusinessRuleViolationException(
@@ -138,6 +140,11 @@ public class AdminStoreService {
                     "Debe proporcionar la razón social o el nombre comercial de la tienda.");
         }
 
+        String rawAdminFullName = InputValidation.trimToNull(request.adminFullName());
+        String adminFullName = rawAdminFullName != null
+                ? InputValidation.requireValidPersonName(rawAdminFullName, "nombre del administrador")
+                : "Administrador " + commercialName;
+
         Rol storeAdminRole = rolRepository.findByNombre("ADMIN_NEGOCIO")
                 .orElseThrow(() -> new IllegalStateException("Role ADMIN_NEGOCIO is not seeded."));
 
@@ -148,13 +155,12 @@ public class AdminStoreService {
                 commercialName,
                 request.businessLine().trim(),
                 request.address().trim(),
-                request.phone().trim(),
+                phone,
                 StoreStatus.ACTIVA,
                 now);
         Tienda savedStore = tiendaRepository.save(tienda);
 
         String temporaryPassword = passwordGenerator.generateTemporaryPassword();
-        String adminFullName = firstNonBlank(request.adminFullName(), "Administrador " + commercialName);
 
         Usuario adminUser = new Usuario(
                 storeAdminRole,

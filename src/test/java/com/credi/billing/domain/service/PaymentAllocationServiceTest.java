@@ -275,6 +275,30 @@ class PaymentAllocationServiceTest {
         }
 
         /**
+         * Verifies operation numbers shorter than 4 chars or with invalid characters are rejected.
+         */
+        @Test
+        @DisplayName("Should reject malformed or short operation number for YAPE_PLIN and POS")
+        void shouldRejectMalformedOperationNumber() {
+            // Arrange
+            Corte corte = buildCorte(new BigDecimal("138.03"), new BigDecimal("4.75"), CutoffStatus.GENERADO);
+
+            // Act
+            Throwable shortThrown = catchThrowable(() -> service.allocatePayment(
+                    corte, BigDecimal.ZERO, new BigDecimal("142.78"), PaymentMethod.YAPE_PLIN, "123"));
+            Throwable badCharsThrown = catchThrowable(() -> service.allocatePayment(
+                    corte, BigDecimal.ZERO, new BigDecimal("142.78"), PaymentMethod.POS, "OP@778!"));
+
+            // Assert
+            assertThat(shortThrown)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_OPERATION_NUMBER");
+            assertThat(badCharsThrown)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "INVALID_OPERATION_NUMBER");
+        }
+
+        /**
          * Verifies null payment amount and negative moratory interest are rejected.
          */
         @Test

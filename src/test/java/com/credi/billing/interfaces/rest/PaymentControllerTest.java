@@ -177,6 +177,40 @@ class PaymentControllerTest {
             partialRes.andExpect(status().isUnprocessableEntity())
                     .andExpect(jsonPath("$.code").value("PARTIAL_PAYMENT_REJECTED"));
         }
+
+        /**
+         * Verifies invalid operation numbers for YAPE_PLIN and POS fail with HTTP 400.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void rejectsInvalidOperationNumberForDigitalPaymentsWith400() throws Exception {
+            // Arrange
+            CreatePaymentRequest shortOp = new CreatePaymentRequest(
+                    UUID.randomUUID(), new BigDecimal("142.85"), PaymentMethod.YAPE_PLIN, "12");
+            CreatePaymentRequest badCharsOp = new CreatePaymentRequest(
+                    UUID.randomUUID(), new BigDecimal("142.85"), PaymentMethod.POS, "OP@123!");
+            EarlySettlementRequest blankEarlyOp = new EarlySettlementRequest(
+                    EarlySettlementTargetType.COMPRA, UUID.randomUUID(), new BigDecimal("241.44"),
+                    PaymentMethod.YAPE_PLIN, "   ");
+
+            // Act & Assert
+            mockMvc.perform(post("/api/store/payments")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(shortOp)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/payments")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(badCharsOp)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            mockMvc.perform(post("/api/store/payments/early-settle")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(blankEarlyOp)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
     }
 
     /**

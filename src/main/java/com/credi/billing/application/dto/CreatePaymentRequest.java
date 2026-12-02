@@ -4,6 +4,7 @@ import com.credi.billing.domain.model.PaymentMethod;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -13,6 +14,7 @@ import java.util.UUID;
  * @param amountReceived total amount tendered by the customer
  * @param paymentMethod payment tender method ({@code EFECTIVO}, {@code YAPE_PLIN}, or {@code POS})
  * @param operationNumber electronic voucher or operation number required for Yape/Plin and POS
+ * @param paymentDate optional effective collection date overriding the application clock date
  */
 public record CreatePaymentRequest(
         @JsonAlias("cutoffId")
@@ -23,5 +25,22 @@ public record CreatePaymentRequest(
         BigDecimal amountReceived,
         @NotNull(message = "El medio de pago es obligatorio.")
         PaymentMethod paymentMethod,
-        String operationNumber) {
+        String operationNumber,
+        LocalDate paymentDate) {
+
+    /**
+     * Backward-compatible constructor defaulting {@code paymentDate} to {@code null}.
+     *
+     * @param cutOffId target unpaid cut-off statement UUID
+     * @param amountReceived total amount tendered by the customer
+     * @param paymentMethod payment tender method
+     * @param operationNumber electronic voucher or operation number
+     */
+    public CreatePaymentRequest(
+            UUID cutOffId,
+            BigDecimal amountReceived,
+            PaymentMethod paymentMethod,
+            String operationNumber) {
+        this(cutOffId, amountReceived, paymentMethod, operationNumber, null);
+    }
 }

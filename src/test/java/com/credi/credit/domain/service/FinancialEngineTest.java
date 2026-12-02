@@ -299,6 +299,58 @@ class FinancialEngineTest {
             assertThat(explicitGracePlan.graceDays()).isEqualTo(16);
             assertThat(explicitGracePlan.totalPayable()).isEqualByComparingTo("124.37");
         }
+
+        /**
+         * Verifies recording cases G1 (150 TNA 36% diaria 26d -> 3.95 comp, 0.24 mora, 154.19),
+         * G2 (55.10 cuota 32d -> 1.30 overdue comp, 3.66 total comp), and G3 (136.00 18d -> 1.80 comp).
+         */
+        @Test
+        void verifyRecordingCasesG1G2G3AndSinglePurchaseOverdueCompensatory() {
+            // Arrange
+            InterestRate tna36Daily = new InterestRate(
+                    RateType.NOMINAL, RatePeriod.ANUAL, new BigDecimal("0.3600"), 1);
+            InterestRate tea12 = new InterestRate(
+                    RateType.EFECTIVA, RatePeriod.ANUAL, new BigDecimal("0.1200"), null);
+            InterestRate tea30 = new InterestRate(
+                    RateType.EFECTIVA, RatePeriod.ANUAL, new BigDecimal("0.3000"), null);
+
+            // Act
+            BigDecimal g1Comp = engine.calculateSinglePaymentInterest(
+                    new BigDecimal("150.00"), tna36Daily, 26);
+            BigDecimal g1Mora = engine.calculateMoratoryInterest(
+                    new BigDecimal("150.00").add(g1Comp),
+                    tea12,
+                    LocalDate.of(2026, 11, 5),
+                    LocalDate.of(2026, 11, 10));
+            BigDecimal g1Total = new BigDecimal("150.00").add(g1Comp).add(g1Mora);
+
+            BigDecimal g2OverdueComp = engine.calculateOverdueCompensatoryInterest(
+                    new BigDecimal("55.10"),
+                    tea30,
+                    LocalDate.of(2026, 10, 9),
+                    LocalDate.of(2026, 11, 10));
+            BigDecimal g2TotalComp = new BigDecimal("2.36").add(g2OverdueComp);
+
+            BigDecimal g3Comp = engine.calculateSinglePaymentInterest(
+                    new BigDecimal("136.00"), tea30, 18);
+
+            BigDecimal jorgeOverdue = engine.calculateSinglePurchaseOverdueCompensatory(
+                    new BigDecimal("300.00"),
+                    new BigDecimal("2.27"),
+                    TEA_18_50,
+                    LocalDate.of(2026, 8, 20),
+                    LocalDate.of(2026, 9, 5),
+                    LocalDate.of(2026, 11, 10));
+
+            // Assert
+            assertThat(g1Comp).isEqualByComparingTo("3.95");
+            assertThat(g1Mora).isEqualByComparingTo("0.24");
+            assertThat(g1Total).isEqualByComparingTo("154.19");
+            assertThat(g2OverdueComp).isEqualByComparingTo("1.30");
+            assertThat(g2TotalComp).isEqualByComparingTo("3.66");
+            assertThat(g3Comp).isEqualByComparingTo("1.80");
+            assertThat(jorgeOverdue).isEqualByComparingTo("9.56");
+        }
     }
 
     /**

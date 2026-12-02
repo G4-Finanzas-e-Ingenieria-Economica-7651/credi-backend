@@ -66,6 +66,7 @@ public class ClientBalanceService {
     private final ItemCorteRepository itemCorteRepository;
     private final PagoRepository pagoRepository;
     private final FinancialEngine financialEngine;
+    private final CutoffOverdueCalculator cutoffOverdueCalculator;
     private final ClientExposureCache exposureCache;
     private final Clock clock;
 
@@ -119,6 +120,46 @@ public class ClientBalanceService {
      * @param exposureCache thread-safe exposure snapshot cache
      * @param clock deterministic application clock
      */
+    public ClientBalanceService(
+            CondicionCrediticiaRepository condicionRepository,
+            CompraRepository compraRepository,
+            FinanciamientoRepository financiamientoRepository,
+            CuotaRepository cuotaRepository,
+            CorteRepository corteRepository,
+            ItemCorteRepository itemCorteRepository,
+            PagoRepository pagoRepository,
+            FinancialEngine financialEngine,
+            ClientExposureCache exposureCache,
+            Clock clock) {
+        this(
+                condicionRepository,
+                compraRepository,
+                financiamientoRepository,
+                cuotaRepository,
+                corteRepository,
+                itemCorteRepository,
+                pagoRepository,
+                financialEngine,
+                new CutoffOverdueCalculator(itemCorteRepository, compraRepository, cuotaRepository, financialEngine),
+                exposureCache,
+                clock);
+    }
+
+    /**
+     * Constructs the client balance computation service with a shared cache and overdue calculator.
+     *
+     * @param condicionRepository active credit condition repository
+     * @param compraRepository credit purchase repository
+     * @param financiamientoRepository installment financing repository
+     * @param cuotaRepository installment schedule repository
+     * @param corteRepository cut-off statement repository
+     * @param itemCorteRepository billed statement item repository
+     * @param pagoRepository payment receipt repository
+     * @param financialEngine pure domain financial engine
+     * @param cutoffOverdueCalculator shared overdue compensatory and mora evaluator
+     * @param exposureCache thread-safe exposure snapshot cache
+     * @param clock deterministic application clock
+     */
     @Autowired
     public ClientBalanceService(
             CondicionCrediticiaRepository condicionRepository,
@@ -129,6 +170,7 @@ public class ClientBalanceService {
             ItemCorteRepository itemCorteRepository,
             PagoRepository pagoRepository,
             FinancialEngine financialEngine,
+            CutoffOverdueCalculator cutoffOverdueCalculator,
             ClientExposureCache exposureCache,
             Clock clock) {
         this.condicionRepository = Objects.requireNonNull(
@@ -142,6 +184,8 @@ public class ClientBalanceService {
                 itemCorteRepository, "ItemCorteRepository must not be null.");
         this.pagoRepository = Objects.requireNonNull(pagoRepository, "PagoRepository must not be null.");
         this.financialEngine = Objects.requireNonNull(financialEngine, "FinancialEngine must not be null.");
+        this.cutoffOverdueCalculator = Objects.requireNonNull(
+                cutoffOverdueCalculator, "CutoffOverdueCalculator must not be null.");
         this.exposureCache = Objects.requireNonNull(exposureCache, "ClientExposureCache must not be null.");
         this.clock = Objects.requireNonNull(clock, "Clock must not be null.");
     }
@@ -197,7 +241,6 @@ public class ClientBalanceService {
             Cliente cliente,
             CondicionCrediticia activeCondition,
             LocalDate today) {
-        InterestRate moraRate = activeCondition.toMoratoryInterestRate();
         InterestRate compRate = activeCondition.toCompensatoryInterestRate();
 
         List<Corte> allCortes = corteRepository.findByClienteIdOrderByFechaHoraCorteDesc(cliente.getIdCliente());
@@ -217,21 +260,24 @@ public class ClientBalanceService {
 
         BigDecimal dueCutoffsWithMora = ZERO_MONEY;
         BigDecimal totalMora = ZERO_MONEY;
+        BigDecimal totalOverdueCompensatory = ZERO_MONEY;
         BigDecimal totalCompensatory = ZERO_MONEY;
         BigDecimal totalPrincipalDue = ZERO_MONEY;
         BigDecimal statementBaseTotal = ZERO_MONEY;
 
         for (Corte corte : dueOrOverdueCortes) {
-            BigDecimal mora = financialEngine.calculateMoratoryInterest(
-                    corte.getTotalCorte(), moraRate, corte.getFechaPago(), today);
-            totalMora = totalMora.add(mora).setScale(2, RoundingMode.HALF_UP);
-            totalCompensatory = totalCompensatory.add(corte.getInteresCompensatorio())
+            CutoffOverdueCalculator.CutoffOverdueEvaluation eval =
+                    cutoffOverdueCalculator.evaluate(corte, activeCondition, today);
+            totalMora = totalMora.add(eval.moratoryInterest()).setScale(2, RoundingMode.HALF_UP);
+            totalOverdueCompensatory = totalOverdueCompensatory.add(eval.overdueCompensatory())
                     .setScale(2, RoundingMode.HALF_UP);
-            totalPrincipalDue = totalPrincipalDue.add(corte.getCapitalExigible())
+            totalCompensatory = totalCompensatory.add(eval.totalCompensatory())
+                    .setScale(2, RoundingMode.HALF_UP);
+            totalPrincipalDue = totalPrincipalDue.add(eval.capital())
                     .setScale(2, RoundingMode.HALF_UP);
             statementBaseTotal = statementBaseTotal.add(corte.getTotalCorte())
                     .setScale(2, RoundingMode.HALF_UP);
-            dueCutoffsWithMora = dueCutoffsWithMora.add(corte.getTotalCorte()).add(mora)
+            dueCutoffsWithMora = dueCutoffsWithMora.add(eval.totalDue())
                     .setScale(2, RoundingMode.HALF_UP);
         }
 
@@ -312,7 +358,8 @@ public class ClientBalanceService {
                 latestCutoff,
                 upcomingCutoffsTotal,
                 nextUpcomingDueDate,
-                latestClosedCutoff);
+                latestClosedCutoff,
+                totalOverdueCompensatory);
     }
 
     /**
@@ -565,11 +612,11 @@ public class ClientBalanceService {
     public List<ClientPaymentRecordResponse> buildClientPayments(
             Cliente cliente,
             CondicionCrediticia activeCondition) {
-        List<Pago> payments = pagoRepository.findByCorteClienteIdOrderByFechaHoraDesc(cliente.getIdCliente());
+        List<Pago> payments = pagoRepository.findAllByClienteIdOrderByFechaHoraDesc(cliente.getIdCliente());
         return payments.stream()
                 .map(p -> new ClientPaymentRecordResponse(
                         p.getIdPago(),
-                        p.getCorte().getFechaHoraCorte(),
+                        p.getCorte() != null ? p.getCorte().getFechaHoraCorte() : null,
                         p.getFechaHora(),
                         activeCondition.getMoneda(),
                         p.getMontoTotal(),
@@ -637,15 +684,16 @@ public class ClientBalanceService {
      * @param currentDebt total active credit exposure
      * @param availableCredit remaining credit availability floored at {@code 0.00}
      * @param lateFeeInterest accrued moratory interest across due/overdue statements
-     * @param compensatoryInterest billed compensatory interest across due/overdue statements
+     * @param compensatoryInterest total compensatory interest across due/overdue statements (original + overdue)
      * @param principalDue billed principal across due/overdue statements
-     * @param statementBaseTotal aggregate statement base total excluding moratory interest
+     * @param statementBaseTotal aggregate statement base total excluding moratory and overdue compensatory interest
      * @param totalPayableToday aggregate amount due today across due/overdue statements
      * @param oldestUnpaidCutoff oldest due/overdue cut-off statement or {@code null}
      * @param latestCutoff most recent cut-off statement or {@code null}
      * @param upcomingCutoffsTotal sum of unpaid statements with {@code fechaPago > today}
      * @param nextUpcomingDueDate earliest due date among upcoming statements, or {@code null}
      * @param latestClosedCutoff most recent cut-off statement with cycle date {@code <= today}
+     * @param overdueCompensatoryInterest additional compensatory interest accrued past due date
      */
     public record ClientExposureSnapshot(
             ClientHealthStatus healthStatus,
@@ -661,7 +709,59 @@ public class ClientBalanceService {
             Corte latestCutoff,
             BigDecimal upcomingCutoffsTotal,
             LocalDate nextUpcomingDueDate,
-            Corte latestClosedCutoff) {
+            Corte latestClosedCutoff,
+            BigDecimal overdueCompensatoryInterest) {
+
+        /**
+         * Backward-compatible constructor defaulting overdue compensatory interest to zero.
+         *
+         * @param healthStatus visual portfolio health indicator
+         * @param overdueDays days overdue on the oldest due/overdue cut-off statement
+         * @param currentDebt total active credit exposure
+         * @param availableCredit remaining credit availability floored at {@code 0.00}
+         * @param lateFeeInterest accrued moratory interest across due/overdue statements
+         * @param compensatoryInterest billed compensatory interest across due/overdue statements
+         * @param principalDue billed principal across due/overdue statements
+         * @param statementBaseTotal aggregate statement base total
+         * @param totalPayableToday aggregate amount due today
+         * @param oldestUnpaidCutoff oldest due/overdue statement or {@code null}
+         * @param latestCutoff most recent statement or {@code null}
+         * @param upcomingCutoffsTotal sum of upcoming statements
+         * @param nextUpcomingDueDate earliest upcoming due date or {@code null}
+         * @param latestClosedCutoff latest closed statement or {@code null}
+         */
+        public ClientExposureSnapshot(
+                ClientHealthStatus healthStatus,
+                int overdueDays,
+                BigDecimal currentDebt,
+                BigDecimal availableCredit,
+                BigDecimal lateFeeInterest,
+                BigDecimal compensatoryInterest,
+                BigDecimal principalDue,
+                BigDecimal statementBaseTotal,
+                BigDecimal totalPayableToday,
+                Corte oldestUnpaidCutoff,
+                Corte latestCutoff,
+                BigDecimal upcomingCutoffsTotal,
+                LocalDate nextUpcomingDueDate,
+                Corte latestClosedCutoff) {
+            this(
+                    healthStatus,
+                    overdueDays,
+                    currentDebt,
+                    availableCredit,
+                    lateFeeInterest,
+                    compensatoryInterest,
+                    principalDue,
+                    statementBaseTotal,
+                    totalPayableToday,
+                    oldestUnpaidCutoff,
+                    latestCutoff,
+                    upcomingCutoffsTotal,
+                    nextUpcomingDueDate,
+                    latestClosedCutoff,
+                    ZERO_MONEY);
+        }
 
         /**
          * Backward-compatible constructor defaulting upcoming cut-off totals to zero.
@@ -704,7 +804,8 @@ public class ClientBalanceService {
                     latestCutoff,
                     ZERO_MONEY,
                     null,
-                    latestCutoff);
+                    latestCutoff,
+                    ZERO_MONEY);
         }
     }
 }

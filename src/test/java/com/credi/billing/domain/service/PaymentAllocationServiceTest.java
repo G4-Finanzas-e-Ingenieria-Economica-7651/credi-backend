@@ -116,6 +116,48 @@ class PaymentAllocationServiceTest {
             assertThat(yapeResult.operationNumber()).isEqualTo("YP-998877");
             assertThat(posResult.operationNumber()).isEqualTo("POS-12345");
         }
+
+        /**
+         * Verifies 6-arg allocatePayment includes overdue compensatory interest (143.19)
+         * and allocateEarlySettlement settles Elena (241.44) and same-day 0-interest (180.00).
+         */
+        @Test
+        @DisplayName("Should allocate overdue compensatory interest and early settlements in Art. 1257 order")
+        void shouldAllocateOverdueCompensatoryAndEarlySettlement() {
+            // Arrange
+            Corte corte = buildCorte(new BigDecimal("138.03"), new BigDecimal("4.75"), CutoffStatus.VENCIDO);
+
+            // Act
+            PaymentAllocationResult overdueResult = service.allocatePayment(
+                    corte,
+                    new BigDecimal("0.07"),
+                    new BigDecimal("0.34"),
+                    new BigDecimal("143.19"),
+                    PaymentMethod.EFECTIVO,
+                    null);
+            PaymentAllocationResult elenaEarly = service.allocateEarlySettlement(
+                    new BigDecimal("240.00"),
+                    new BigDecimal("1.44"),
+                    new BigDecimal("241.44"),
+                    PaymentMethod.EFECTIVO,
+                    null);
+            PaymentAllocationResult sameDayEarly = service.allocateEarlySettlement(
+                    new BigDecimal("180.00"),
+                    BigDecimal.ZERO,
+                    new BigDecimal("180.00"),
+                    PaymentMethod.POS,
+                    "POS-001");
+
+            // Assert
+            assertThat(overdueResult.moratoryInterestAllocated()).isEqualByComparingTo("0.07");
+            assertThat(overdueResult.compensatoryInterestAllocated()).isEqualByComparingTo("5.09");
+            assertThat(overdueResult.capitalAllocated()).isEqualByComparingTo("138.03");
+            assertThat(elenaEarly.moratoryInterestAllocated()).isEqualByComparingTo("0.00");
+            assertThat(elenaEarly.compensatoryInterestAllocated()).isEqualByComparingTo("1.44");
+            assertThat(elenaEarly.capitalAllocated()).isEqualByComparingTo("240.00");
+            assertThat(sameDayEarly.compensatoryInterestAllocated()).isEqualByComparingTo("0.00");
+            assertThat(sameDayEarly.capitalAllocated()).isEqualByComparingTo("180.00");
+        }
     }
 
     /**

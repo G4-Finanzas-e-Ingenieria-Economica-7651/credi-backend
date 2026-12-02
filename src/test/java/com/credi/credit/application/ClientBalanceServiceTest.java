@@ -202,9 +202,11 @@ class ClientBalanceServiceTest {
             assertThat(beforePayment.healthStatus()).isEqualTo(ClientHealthStatus.CON_ATRASO);
             assertThat(beforePayment.overdueDays()).isEqualTo(5);
             assertThat(beforePayment.lateFeeInterest()).isEqualByComparingTo("0.07");
-            assertThat(beforePayment.totalPayableToday()).isEqualByComparingTo("142.85");
-            assertThat(beforePayment.currentDebt()).isEqualByComparingTo("424.83");
-            assertThat(beforePayment.availableCredit()).isEqualByComparingTo("75.17");
+            assertThat(beforePayment.overdueCompensatoryInterest()).isEqualByComparingTo("0.34");
+            assertThat(beforePayment.compensatoryInterest()).isEqualByComparingTo("5.09");
+            assertThat(beforePayment.totalPayableToday()).isEqualByComparingTo("143.19");
+            assertThat(beforePayment.currentDebt()).isEqualByComparingTo("425.17");
+            assertThat(beforePayment.availableCredit()).isEqualByComparingTo("74.83");
             assertThat(cond.getLimiteCredito())
                     .isEqualByComparingTo(beforePayment.currentDebt().add(beforePayment.availableCredit()));
 
@@ -335,10 +337,15 @@ class ClientBalanceServiceTest {
                     new BigDecimal("138.03"), new BigDecimal("4.75"), new BigDecimal("142.78"),
                     CutoffStatus.PAGADO);
             Pago pago = new Pago(
-                    corte, USER_ID, LocalDateTime.of(2026, 11, 10, 12, 0), new BigDecimal("142.85"),
-                    new BigDecimal("0.07"), new BigDecimal("4.75"), new BigDecimal("138.03"),
-                    PaymentMethod.YAPE_PLIN, "YP-7788", "PAG-0002");
+                    corte, USER_ID, LocalDateTime.of(2026, 11, 10, 12, 0), new BigDecimal("143.19"),
+                    new BigDecimal("0.07"), new BigDecimal("5.09"), new BigDecimal("0.34"),
+                    new BigDecimal("138.03"), PaymentMethod.YAPE_PLIN, "YP-7788", "PAG-0002");
             ReflectionTestUtils.setField(pago, "idPago", UUID.randomUUID());
+            Pago directPago = Pago.forDirectPurchase(
+                    UUID.randomUUID(), USER_ID, LocalDateTime.of(2026, 11, 9, 10, 0),
+                    new BigDecimal("241.44"), new BigDecimal("1.44"), new BigDecimal("240.00"),
+                    PaymentMethod.EFECTIVO, null, "PAG-0003");
+            ReflectionTestUtils.setField(directPago, "idPago", UUID.randomUUID());
 
             when(compraRepository.findByClienteIdClienteOrderByFechaHoraDesc(clientId))
                     .thenReturn(List.of(singlePending, singleOverdue, singleCanceled,
@@ -348,7 +355,8 @@ class ClientBalanceServiceTest {
             when(cuotaRepository.findByFinanciamientoIdFinanciamientoInOrderByNumeroCuotaAsc(
                     List.of(finOverdueId, finPaidId)))
                     .thenReturn(List.of(lateCuota, paidCuota));
-            when(pagoRepository.findByCorteClienteIdOrderByFechaHoraDesc(clientId)).thenReturn(List.of(pago));
+            when(pagoRepository.findAllByClienteIdOrderByFechaHoraDesc(clientId))
+                    .thenReturn(List.of(pago, directPago));
 
             // Act
             List<AccountPurchaseItemResponse> purchases = service.buildAccountPurchases(cliente, cond);
@@ -358,11 +366,14 @@ class ClientBalanceServiceTest {
             assertThat(purchases).extracting(AccountPurchaseItemResponse::statusLabel)
                     .containsExactly("Pendiente al corte", "Vencida", "Cancelada", "Anulada",
                             "Cuota 1 vencida", "Pagada");
-            assertThat(payments).hasSize(1);
+            assertThat(payments).hasSize(2);
             assertThat(payments.get(0).mora()).isEqualByComparingTo("0.07");
-            assertThat(payments.get(0).interesCompensatorio()).isEqualByComparingTo("4.75");
+            assertThat(payments.get(0).interesCompensatorio()).isEqualByComparingTo("5.09");
             assertThat(payments.get(0).capital()).isEqualByComparingTo("138.03");
             assertThat(payments.get(0).receiptCode()).isEqualTo("PAG-0002");
+            assertThat(payments.get(1).cutoffDate()).isNull();
+            assertThat(payments.get(1).totalAmount()).isEqualByComparingTo("241.44");
+            assertThat(payments.get(1).receiptCode()).isEqualTo("PAG-0003");
         }
 
         /**

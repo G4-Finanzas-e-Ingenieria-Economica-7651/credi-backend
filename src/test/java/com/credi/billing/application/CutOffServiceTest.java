@@ -287,9 +287,9 @@ class CutOffServiceTest {
 
             // Assert
             assertThat(overview.generatedListsCount()).isEqualTo(2);
-            assertThat(overview.totalReceivable()).isEqualByComparingTo("142.85");
+            assertThat(overview.totalReceivable()).isEqualByComparingTo("143.19");
             assertThat(overview.clients().get(0).status()).isEqualTo("BLOQUEADO");
-            assertThat(overview.clients().get(0).totalDue()).isEqualByComparingTo("142.85");
+            assertThat(overview.clients().get(0).totalDue()).isEqualByComparingTo("143.19");
             assertThat(overview.clients().get(1).status()).isEqualTo("PAGADO");
             assertThat(overview.clients().get(1).totalDue()).isEqualByComparingTo("251.66");
         }
@@ -351,7 +351,8 @@ class CutOffServiceTest {
             // Assert
             assertThat(detail.storeName()).isEqualTo("Bodega Don Jose");
             assertThat(detail.lateFeeInterest()).isEqualByComparingTo("0.07");
-            assertThat(detail.totalPayable()).isEqualByComparingTo("142.85");
+            assertThat(detail.overdueCompensatoryInterest()).isEqualByComparingTo("0.34");
+            assertThat(detail.totalPayable()).isEqualByComparingTo("143.19");
             assertThat(detail.items()).hasSize(2);
             assertThat(detail.items().get(0).ticketCode()).isEqualTo("REC-8102");
             assertThat(detail.items().get(1).ticketCode()).isEqualTo("REC-8840");
@@ -780,9 +781,9 @@ class CutOffServiceTest {
                     CutoffStatus.PAGADO);
             org.springframework.test.util.ReflectionTestUtils.setField(paidCorte, "idCorte", cutoffId);
             Pago pago = new Pago(
-                    paidCorte, userId, LocalDateTime.of(2026, 11, 10, 12, 0), new BigDecimal("142.85"),
-                    new BigDecimal("0.07"), new BigDecimal("4.75"), new BigDecimal("138.03"),
-                    PaymentMethod.EFECTIVO, null);
+                    paidCorte, userId, LocalDateTime.of(2026, 11, 10, 12, 0), new BigDecimal("143.19"),
+                    new BigDecimal("0.07"), new BigDecimal("5.09"), new BigDecimal("0.34"),
+                    new BigDecimal("138.03"), PaymentMethod.EFECTIVO, null, "PAG-0002");
 
             when(corteRepository.findById(cutoffId)).thenReturn(Optional.of(paidCorte));
             when(clienteRepository.findById(clientId)).thenReturn(Optional.of(cliente));
@@ -797,7 +798,8 @@ class CutOffServiceTest {
             // Assert
             assertThat(detail.storeName()).isEqualTo("Tienda Credi");
             assertThat(detail.lateFeeInterest()).isEqualByComparingTo("0.07");
-            assertThat(detail.totalPayable()).isEqualByComparingTo("142.85");
+            assertThat(detail.overdueCompensatoryInterest()).isEqualByComparingTo("0.34");
+            assertThat(detail.totalPayable()).isEqualByComparingTo("143.19");
             assertThat(detail.status()).isEqualTo(CutoffStatus.PAGADO);
         }
 

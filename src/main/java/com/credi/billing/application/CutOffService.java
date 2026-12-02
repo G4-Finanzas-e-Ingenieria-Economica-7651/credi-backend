@@ -15,6 +15,7 @@ import com.credi.billing.domain.repository.CorteRepository;
 import com.credi.billing.domain.repository.ItemCorteRepository;
 import com.credi.billing.domain.repository.PagoRepository;
 import com.credi.credit.application.ClientBalanceService;
+import com.credi.credit.application.CutoffOverdueCalculator;
 import com.credi.credit.application.dto.ClientHealthStatus;
 import com.credi.credit.domain.model.ClientStatus;
 import com.credi.credit.domain.model.Cliente;
@@ -54,6 +55,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,11 +78,12 @@ public class CutOffService {
     private final TiendaRepository tiendaRepository;
     private final ClientBalanceService clientBalanceService;
     private final FinancialEngine financialEngine;
+    private final CutoffOverdueCalculator cutoffOverdueCalculator;
     private final AuditLogService auditLogService;
     private final Clock clock;
 
     /**
-     * Constructs the billing cut-off service.
+     * Constructs the billing cut-off service with a default overdue calculator.
      *
      * @param clienteRepository customer repository
      * @param compraRepository credit purchase repository
@@ -106,6 +109,51 @@ public class CutOffService {
             FinancialEngine financialEngine,
             AuditLogService auditLogService,
             Clock clock) {
+        this(
+                clienteRepository,
+                compraRepository,
+                cuotaRepository,
+                corteRepository,
+                itemCorteRepository,
+                pagoRepository,
+                tiendaRepository,
+                clientBalanceService,
+                financialEngine,
+                new CutoffOverdueCalculator(itemCorteRepository, compraRepository, cuotaRepository, financialEngine),
+                auditLogService,
+                clock);
+    }
+
+    /**
+     * Constructs the billing cut-off service.
+     *
+     * @param clienteRepository customer repository
+     * @param compraRepository credit purchase repository
+     * @param cuotaRepository installment schedule repository
+     * @param corteRepository cut-off statement repository
+     * @param itemCorteRepository statement line item repository
+     * @param pagoRepository payment repository
+     * @param tiendaRepository store repository
+     * @param clientBalanceService shared exposure helper
+     * @param financialEngine pure domain financial engine
+     * @param cutoffOverdueCalculator shared overdue compensatory and mora evaluator
+     * @param auditLogService sanitized audit service
+     * @param clock deterministic application clock
+     */
+    @Autowired
+    public CutOffService(
+            ClienteRepository clienteRepository,
+            CompraRepository compraRepository,
+            CuotaRepository cuotaRepository,
+            CorteRepository corteRepository,
+            ItemCorteRepository itemCorteRepository,
+            PagoRepository pagoRepository,
+            TiendaRepository tiendaRepository,
+            ClientBalanceService clientBalanceService,
+            FinancialEngine financialEngine,
+            CutoffOverdueCalculator cutoffOverdueCalculator,
+            AuditLogService auditLogService,
+            Clock clock) {
         this.clienteRepository = Objects.requireNonNull(clienteRepository, "ClienteRepository must not be null.");
         this.compraRepository = Objects.requireNonNull(compraRepository, "CompraRepository must not be null.");
         this.cuotaRepository = Objects.requireNonNull(cuotaRepository, "CuotaRepository must not be null.");
@@ -117,6 +165,8 @@ public class CutOffService {
         this.clientBalanceService = Objects.requireNonNull(
                 clientBalanceService, "ClientBalanceService must not be null.");
         this.financialEngine = Objects.requireNonNull(financialEngine, "FinancialEngine must not be null.");
+        this.cutoffOverdueCalculator = Objects.requireNonNull(
+                cutoffOverdueCalculator, "CutoffOverdueCalculator must not be null.");
         this.auditLogService = Objects.requireNonNull(auditLogService, "AuditLogService must not be null.");
         this.clock = Objects.requireNonNull(clock, "Clock must not be null.");
     }
@@ -184,9 +234,9 @@ public class CutOffService {
                         .map(Pago::getMontoTotal)
                         .orElse(corte.getTotalCorte());
             } else {
-                BigDecimal mora = financialEngine.calculateMoratoryInterest(
-                        corte.getTotalCorte(), cond.toMoratoryInterestRate(), corte.getFechaPago(), today);
-                totalDue = corte.getTotalCorte().add(mora).setScale(2, RoundingMode.HALF_UP);
+                CutoffOverdueCalculator.CutoffOverdueEvaluation eval =
+                        cutoffOverdueCalculator.evaluate(corte, cond, today);
+                totalDue = eval.totalDue();
                 totalReceivable = totalReceivable.add(totalDue).setScale(2, RoundingMode.HALF_UP);
             }
 
@@ -495,15 +545,20 @@ public class CutOffService {
         LocalDate today = LocalDate.now(clock);
         CutoffStatus effectiveStatus = resolveEffectiveStatus(corte, today);
         BigDecimal lateFeeInterest;
+        BigDecimal overdueCompensatoryInterest;
+        BigDecimal totalPayable;
         if (effectiveStatus == CutoffStatus.PAGADO) {
-            lateFeeInterest = pagoRepository.findByCorteIdCorte(cutoffId)
-                    .map(Pago::getInteresMoratorio)
-                    .orElse(ZERO_MONEY);
+            Optional<Pago> pagoOpt = pagoRepository.findByCorteIdCorte(cutoffId);
+            lateFeeInterest = pagoOpt.map(Pago::getInteresMoratorio).orElse(ZERO_MONEY);
+            overdueCompensatoryInterest = pagoOpt.map(Pago::getInteresCompAdicional).orElse(ZERO_MONEY);
+            totalPayable = pagoOpt.map(Pago::getMontoTotal).orElse(corte.getTotalCorte());
         } else {
-            lateFeeInterest = financialEngine.calculateMoratoryInterest(
-                    corte.getTotalCorte(), cond.toMoratoryInterestRate(), corte.getFechaPago(), today);
+            CutoffOverdueCalculator.CutoffOverdueEvaluation eval =
+                    cutoffOverdueCalculator.evaluate(corte, cond, today);
+            lateFeeInterest = eval.moratoryInterest();
+            overdueCompensatoryInterest = eval.overdueCompensatory();
+            totalPayable = eval.totalDue();
         }
-        BigDecimal totalPayable = corte.getTotalCorte().add(lateFeeInterest).setScale(2, RoundingMode.HALF_UP);
 
         return new CutoffDetailResponse(
                 corte.getIdCorte(),
@@ -520,7 +575,8 @@ public class CutOffService {
                 lineItems,
                 lateFeeInterest,
                 totalPayable,
-                effectiveStatus);
+                effectiveStatus,
+                overdueCompensatoryInterest);
     }
 
     private CutoffStatus resolveEffectiveStatus(Corte corte, LocalDate today) {

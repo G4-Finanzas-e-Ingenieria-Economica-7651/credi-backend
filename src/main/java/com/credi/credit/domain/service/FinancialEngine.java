@@ -279,6 +279,82 @@ public class FinancialEngine {
     }
 
     /**
+     * Computes additional compensatory interest accrued on an overdue obligation after its due date.
+     *
+     * <p>Returns {@code 0.00} when settled on or before {@code dueDate}; otherwise compounds
+     * {@code overdueBase * [(1 + TED_comp)^d_atraso - 1]}.</p>
+     *
+     * @param overdueBase overdue collectible base amount
+     * @param compRate agreed compensatory rate
+     * @param dueDate scheduled payment due date
+     * @param paymentDate effective collection or evaluation date
+     * @return overdue compensatory interest rounded to two decimal places ({@code HALF_UP})
+     * @throws IllegalArgumentException if {@code overdueBase} is negative
+     */
+    public BigDecimal calculateOverdueCompensatoryInterest(
+            BigDecimal overdueBase,
+            InterestRate compRate,
+            LocalDate dueDate,
+            LocalDate paymentDate) {
+        Objects.requireNonNull(overdueBase, "Overdue base must not be null.");
+        Objects.requireNonNull(compRate, "Compensatory rate must not be null.");
+        Objects.requireNonNull(dueDate, "Due date must not be null.");
+        Objects.requireNonNull(paymentDate, "Payment date must not be null.");
+        if (overdueBase.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Overdue base must not be negative.");
+        }
+        if (!paymentDate.isAfter(dueDate) || overdueBase.compareTo(BigDecimal.ZERO) == 0) {
+            return ZERO_MONEY;
+        }
+        int daysLate = CommercialCalendar.daysBetween(dueDate, paymentDate);
+        BigDecimal compFactor = compRate.toEffectiveForDays(daysLate);
+        return overdueBase.multiply(compFactor, MC).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Computes incremental overdue compensatory interest for an unpaid single-payment purchase.
+     *
+     * <p>Accrues total compensatory interest from {@code purchaseDate} to {@code paymentDate}
+     * and subtracts {@code originalInterest} already billed in the cut-off, floored at {@code 0.00}.</p>
+     *
+     * @param principal original single-payment purchase principal
+     * @param originalInterest compensatory interest originally billed at cut-off
+     * @param compRate agreed compensatory rate
+     * @param purchaseDate purchase origination date
+     * @param dueDate scheduled cut-off payment date
+     * @param paymentDate effective collection or evaluation date
+     * @return incremental overdue compensatory interest rounded to two decimal places ({@code HALF_UP})
+     * @throws IllegalArgumentException if {@code principal <= 0} or {@code originalInterest < 0}
+     */
+    public BigDecimal calculateSinglePurchaseOverdueCompensatory(
+            BigDecimal principal,
+            BigDecimal originalInterest,
+            InterestRate compRate,
+            LocalDate purchaseDate,
+            LocalDate dueDate,
+            LocalDate paymentDate) {
+        Objects.requireNonNull(principal, "Principal must not be null.");
+        Objects.requireNonNull(originalInterest, "Original interest must not be null.");
+        Objects.requireNonNull(compRate, "Compensatory rate must not be null.");
+        Objects.requireNonNull(purchaseDate, "Purchase date must not be null.");
+        Objects.requireNonNull(dueDate, "Due date must not be null.");
+        Objects.requireNonNull(paymentDate, "Payment date must not be null.");
+        if (principal.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Principal must be greater than zero.");
+        }
+        if (originalInterest.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Original interest must not be negative.");
+        }
+        if (!paymentDate.isAfter(dueDate)) {
+            return ZERO_MONEY;
+        }
+        int totalDays = CommercialCalendar.daysBetween(purchaseDate, paymentDate);
+        BigDecimal totalComp = calculateSinglePaymentInterest(principal, compRate, totalDays);
+        BigDecimal delta = totalComp.subtract(originalInterest).setScale(2, RoundingMode.HALF_UP);
+        return delta.compareTo(ZERO_MONEY) < 0 ? ZERO_MONEY : delta;
+    }
+
+    /**
      * Aggregates total outstanding debt across billed cut-offs (with mora), unbilled installments,
      * and unbilled single-payment purchases.
      *

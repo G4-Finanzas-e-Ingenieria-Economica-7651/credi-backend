@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.credi.billing.application.CollectionService;
 import com.credi.billing.application.dto.CollectionPendingSummaryResponse;
 import com.credi.billing.application.dto.PaymentAllocationBreakdownDto;
+import com.credi.shared.domain.exception.BusinessRuleViolationException;
 import com.credi.shared.domain.exception.ResourceNotFoundException;
 import com.credi.shared.domain.valueobject.CurrencyCode;
 import com.credi.shared.interfaces.rest.GlobalExceptionHandler;
@@ -75,46 +76,61 @@ class CollectionControllerTest {
             CollectionPendingSummaryResponse summary = new CollectionPendingSummaryResponse(
                     cutoffId, clientId, "CLI-001", "Maria Mendoza", "72819043", "+51 987654321",
                     CurrencyCode.PEN, LocalDate.of(2026, 11, 5), 5, new BigDecimal("500.00"),
-                    new BigDecimal("75.17"), new BigDecimal("142.85"),
+                    new BigDecimal("74.83"), new BigDecimal("143.19"),
                     new PaymentAllocationBreakdownDto(
-                            new BigDecimal("0.07"), new BigDecimal("4.75"),
-                            new BigDecimal("138.03"), new BigDecimal("142.85")),
+                            new BigDecimal("0.07"), new BigDecimal("5.09"),
+                            new BigDecimal("138.03"), new BigDecimal("143.19")),
                     BigDecimal.ZERO, new BigDecimal("218.02"));
-            when(collectionService.getPendingCollection(clientId)).thenReturn(summary);
+            LocalDate customDate = LocalDate.of(2026, 11, 5);
+            when(collectionService.getPendingCollection(clientId, null)).thenReturn(summary);
+            when(collectionService.getPendingCollection(clientId, customDate)).thenReturn(summary);
 
             // Act
             var res = mockMvc.perform(get("/api/store/collections/client/" + clientId));
+            var pendingRes = mockMvc.perform(get("/api/store/collections/pending")
+                    .param("clientId", clientId.toString())
+                    .param("paymentDate", "2026-11-05"));
 
             // Assert
             res.andExpect(status().isOk())
-                    .andExpect(jsonPath("$.totalDueToday").value(142.85))
+                    .andExpect(jsonPath("$.totalDueToday").value(143.19))
                     .andExpect(jsonPath("$.availableCreditAfterPayment").value(218.02));
+            pendingRes.andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalDueToday").value(143.19));
         }
     }
 
     /**
-     * Error-path tests for unknown clients and invalid UUID path parameters.
+     * Error-path tests for unknown clients and invalid evaluation dates.
      */
     @Nested
     class BadPathTests {
 
         /**
-         * Verifies unknown client UUID returns HTTP 404.
+         * Verifies unknown client UUID returns HTTP 404 and invalid paymentDate returns HTTP 422.
          *
          * @throws Exception if MockMvc invocation fails
          */
         @Test
-        void returnsNotFoundForMissingClient() throws Exception {
+        void returnsNotFoundForMissingClientAndUnprocessableForInvalidPaymentDate() throws Exception {
             // Arrange
             UUID unknownId = UUID.randomUUID();
-            when(collectionService.getPendingCollection(unknownId))
+            UUID clientId = UUID.randomUUID();
+            LocalDate invalidDate = LocalDate.of(2026, 8, 1);
+            when(collectionService.getPendingCollection(unknownId, null))
                     .thenThrow(new ResourceNotFoundException("Cliente no encontrado."));
+            when(collectionService.getPendingCollection(clientId, invalidDate))
+                    .thenThrow(new BusinessRuleViolationException("INVALID_PAYMENT_DATE", "Fecha inválida."));
 
             // Act
             var res = mockMvc.perform(get("/api/store/collections/client/" + unknownId));
+            var dateRes = mockMvc.perform(get("/api/store/collections/client/" + clientId)
+                    .param("paymentDate", "2026-08-01"));
 
             // Assert
             res.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+            dateRes.andExpect(status().isUnprocessableEntity())
+                    .andExpect(jsonPath("$.code").value("INVALID_PAYMENT_DATE"));
         }
     }
 
@@ -140,7 +156,7 @@ class CollectionControllerTest {
                     new PaymentAllocationBreakdownDto(
                             BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO),
                     BigDecimal.ZERO, new BigDecimal("800.00"));
-            when(collectionService.getPendingCollection(clientId)).thenReturn(zeroSummary);
+            when(collectionService.getPendingCollection(clientId, null)).thenReturn(zeroSummary);
 
             // Act
             var res = mockMvc.perform(get("/api/store/collections/client/" + clientId));

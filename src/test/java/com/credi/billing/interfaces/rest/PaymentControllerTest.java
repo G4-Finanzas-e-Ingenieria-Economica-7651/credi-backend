@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.credi.billing.application.CollectionService;
 import com.credi.billing.application.dto.CreatePaymentRequest;
+import com.credi.billing.application.dto.EarlySettlementRequest;
+import com.credi.billing.application.dto.EarlySettlementTargetType;
 import com.credi.billing.application.dto.PaymentAllocationBreakdownDto;
 import com.credi.billing.application.dto.PaymentReceiptResponse;
 import com.credi.billing.domain.model.PaymentMethod;
@@ -22,6 +24,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -103,6 +106,42 @@ class PaymentControllerTest {
             res.andExpect(status().isCreated())
                     .andExpect(jsonPath("$.allocation.mora").value(0.07))
                     .andExpect(jsonPath("$.availableCreditAfterPayment").value(218.02));
+        }
+
+        /**
+         * Verifies POST /api/store/payments/early-settle returns HTTP 201 receipt with PAG folio code.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void earlySettleReturnsCreatedReceipt() throws Exception {
+            // Arrange
+            UUID paymentId = UUID.randomUUID();
+            UUID compraId = UUID.randomUUID();
+            UUID clientId = UUID.randomUUID();
+            PaymentReceiptResponse receipt = new PaymentReceiptResponse(
+                    paymentId, null, "Bodega Don Jose", clientId, "CLI-004", "Elena Vargas",
+                    "46829105", CurrencyCode.PEN, LocalDateTime.of(2026, 11, 10, 10, 0),
+                    PaymentMethod.EFECTIVO, null,
+                    new PaymentAllocationBreakdownDto(
+                            BigDecimal.ZERO, new BigDecimal("1.44"),
+                            new BigDecimal("240.00"), new BigDecimal("241.44")),
+                    BigDecimal.ZERO, new BigDecimal("1000.00"), "PAG-0002");
+            EarlySettlementRequest req = new EarlySettlementRequest(
+                    EarlySettlementTargetType.COMPRA, compraId, new BigDecimal("241.44"),
+                    PaymentMethod.EFECTIVO, null, LocalDate.of(2026, 11, 10));
+            when(collectionService.earlySettle(any())).thenReturn(receipt);
+
+            // Act
+            var res = mockMvc.perform(post("/api/store/payments/early-settle")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(req)));
+
+            // Assert
+            res.andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.cutOffId").doesNotExist())
+                    .andExpect(jsonPath("$.allocation.total").value(241.44))
+                    .andExpect(jsonPath("$.receiptCode").value("PAG-0002"));
         }
     }
 

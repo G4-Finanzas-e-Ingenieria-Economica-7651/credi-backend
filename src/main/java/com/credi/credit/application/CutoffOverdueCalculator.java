@@ -9,6 +9,7 @@ import com.credi.credit.domain.model.CondicionCrediticia;
 import com.credi.credit.domain.model.Cuota;
 import com.credi.credit.domain.model.Financiamiento;
 import com.credi.credit.domain.repository.CompraRepository;
+import com.credi.credit.domain.repository.CondicionCrediticiaRepository;
 import com.credi.credit.domain.repository.CuotaRepository;
 import com.credi.credit.domain.service.FinancialEngine;
 import com.credi.shared.domain.valueobject.CommercialCalendar;
@@ -23,6 +24,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -39,9 +42,11 @@ public class CutoffOverdueCalculator {
     private final CompraRepository compraRepository;
     private final CuotaRepository cuotaRepository;
     private final FinancialEngine financialEngine;
+    private final CondicionCrediticiaRepository condicionRepository;
 
     /**
-     * Constructs the shared cut-off overdue calculator.
+     * Constructs the calculator without historical condition lookup: every obligation is
+     * evaluated with the condition passed by the caller.
      *
      * @param itemCorteRepository statement line-item repository
      * @param compraRepository credit purchase repository
@@ -53,19 +58,75 @@ public class CutoffOverdueCalculator {
             CompraRepository compraRepository,
             CuotaRepository cuotaRepository,
             FinancialEngine financialEngine) {
+        this(itemCorteRepository, compraRepository, cuotaRepository, financialEngine, null);
+    }
+
+    /**
+     * Constructs the shared cut-off overdue calculator.
+     *
+     * @param itemCorteRepository statement line-item repository
+     * @param compraRepository credit purchase repository
+     * @param cuotaRepository installment repository
+     * @param financialEngine pure domain financial engine
+     * @param condicionRepository credit condition repository used to load the version agreed
+     *     for each statement and purchase; {@code null} disables the lookup
+     */
+    @Autowired
+    public CutoffOverdueCalculator(
+            ItemCorteRepository itemCorteRepository,
+            CompraRepository compraRepository,
+            CuotaRepository cuotaRepository,
+            FinancialEngine financialEngine,
+            CondicionCrediticiaRepository condicionRepository) {
         this.itemCorteRepository = Objects.requireNonNull(
                 itemCorteRepository, "ItemCorteRepository must not be null.");
         this.compraRepository = Objects.requireNonNull(compraRepository, "CompraRepository must not be null.");
         this.cuotaRepository = Objects.requireNonNull(cuotaRepository, "CuotaRepository must not be null.");
         this.financialEngine = Objects.requireNonNull(financialEngine, "FinancialEngine must not be null.");
+        this.condicionRepository = condicionRepository;
+    }
+
+    /**
+     * Returns the credit condition in force when the statement was issued, so later edits of the
+     * client's rates never change an obligation already billed.
+     *
+     * @param corte cut-off statement
+     * @param fallback condition to use for legacy statements without a pinned version
+     * @return agreed condition for the statement
+     */
+    public CondicionCrediticia resolveForCutoff(Corte corte, CondicionCrediticia fallback) {
+        return resolveById(corte == null ? null : corte.getCondicionId(), fallback);
+    }
+
+    /**
+     * Returns the credit condition agreed when the purchase was registered.
+     *
+     * @param compra credit purchase
+     * @param fallback condition to use for legacy purchases without a pinned version
+     * @return agreed condition for the purchase
+     */
+    public CondicionCrediticia resolveForPurchase(Compra compra, CondicionCrediticia fallback) {
+        return resolveById(compra == null ? null : compra.getCondicionId(), fallback);
+    }
+
+    private CondicionCrediticia resolveById(UUID condicionId, CondicionCrediticia fallback) {
+        if (condicionId == null || condicionRepository == null) {
+            return fallback;
+        }
+        if (fallback != null && condicionId.equals(fallback.getIdCondicion())) {
+            return fallback;
+        }
+        return condicionRepository.findById(condicionId).orElse(fallback);
     }
 
     /**
      * Evaluates capital, original compensatory interest, overdue compensatory interest,
      * moratory interest, and itemized line details for a cut-off statement as of {@code evaluationDate}.
+     * Rates come from the condition pinned to the statement (moratory) and to each purchase
+     * (compensatory); {@code cond} is only used for legacy rows without a pinned version.
      *
      * @param corte target cut-off statement
-     * @param cond active customer credit condition providing rates
+     * @param cond active customer credit condition, used as fallback
      * @param evaluationDate effective date of evaluation or collection
      * @return full overdue evaluation breakdown
      */
@@ -74,8 +135,9 @@ public class CutoffOverdueCalculator {
         Objects.requireNonNull(cond, "CondicionCrediticia must not be null.");
         Objects.requireNonNull(evaluationDate, "Evaluation date must not be null.");
 
-        InterestRate compRate = cond.toCompensatoryInterestRate();
-        InterestRate moraRate = cond.toMoratoryInterestRate();
+        CondicionCrediticia agreed = resolveForCutoff(corte, cond);
+        InterestRate compRate = agreed.toCompensatoryInterestRate();
+        InterestRate moraRate = agreed.toMoratoryInterestRate();
         LocalDate dueDate = corte.getFechaPago();
         int overdueDays = evaluationDate.isAfter(dueDate)
                 ? CommercialCalendar.daysBetween(dueDate, evaluationDate)
@@ -107,7 +169,7 @@ public class CutoffOverdueCalculator {
 
         for (ItemCorte item : rawItems) {
             EvaluatedCutoffItem evaluated = evaluateItem(
-                    item, corte, compRate, dueDate, evaluationDate, overdueDays);
+                    item, corte, agreed, dueDate, evaluationDate, overdueDays);
             evaluatedItems.add(evaluated);
             overdueCompSum = overdueCompSum.add(evaluated.overdueCompensatory()).setScale(2, RoundingMode.HALF_UP);
             if (evaluated.purchaseDate() != null
@@ -162,12 +224,13 @@ public class CutoffOverdueCalculator {
     private EvaluatedCutoffItem evaluateItem(
             ItemCorte item,
             Corte corte,
-            InterestRate compRate,
+            CondicionCrediticia cutoffCondition,
             LocalDate dueDate,
             LocalDate evaluationDate,
             int overdueDays) {
         if (item.getTipoItem() == CutoffItemType.COMPRA && item.getCompraId() != null) {
             Compra compra = compraRepository.findById(item.getCompraId()).orElse(null);
+            InterestRate compRate = resolveForPurchase(compra, cutoffCondition).toCompensatoryInterestRate();
             LocalDate purchaseDate = compra != null && compra.getFechaHora() != null
                     ? compra.getFechaHora().toLocalDate()
                     : corte.getFechaHoraCorte().toLocalDate();
@@ -211,6 +274,7 @@ public class CutoffOverdueCalculator {
                 : null;
         Financiamiento fin = cuota != null ? cuota.getFinanciamiento() : null;
         Compra parentCompra = fin != null ? fin.getCompra() : null;
+        InterestRate compRate = resolveForPurchase(parentCompra, cutoffCondition).toCompensatoryInterestRate();
         LocalDate purchaseDate = parentCompra != null && parentCompra.getFechaHora() != null
                 ? parentCompra.getFechaHora().toLocalDate()
                 : corte.getFechaHoraCorte().toLocalDate();

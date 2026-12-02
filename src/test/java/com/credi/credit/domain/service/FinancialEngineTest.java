@@ -8,9 +8,11 @@ import com.credi.shared.domain.valueobject.InterestRate;
 import com.credi.shared.domain.valueobject.RatePeriod;
 import com.credi.shared.domain.valueobject.RateType;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -582,6 +584,42 @@ class FinancialEngineTest {
             // Assert
             assertThat(plan.schedule()).hasSize(3);
             assertThat(plan.schedule().get(2).remainingBalance()).isEqualByComparingTo("0.00");
+        }
+    }
+
+    @Nested
+    class CashFlowTcea {
+
+        private InstallmentScheduleRow row(int n, LocalDate due, String amount) {
+            return new InstallmentScheduleRow(
+                    n, due, new BigDecimal(amount), BigDecimal.ZERO, new BigDecimal(amount), BigDecimal.ZERO);
+        }
+
+        @Test
+        void rec9107ResolvesDatedCashFlowIrrOnBase360() {
+            // Arrange: S/ 180.00 on 2026-11-10, three installments of 63.49 (56, 87, 115 days)
+            List<InstallmentScheduleRow> rows = List.of(
+                    row(1, LocalDate.of(2027, 1, 5), "63.49"),
+                    row(2, LocalDate.of(2027, 2, 5), "63.49"),
+                    row(3, LocalDate.of(2027, 3, 5), "63.49"));
+
+            // Act
+            BigDecimal tcea = engine.calculateCashFlowTcea(new BigDecimal("180.00"), LocalDate.of(2026, 11, 10), rows);
+
+            // Assert
+            assertThat(tcea.setScale(7, RoundingMode.HALF_UP)).isEqualByComparingTo("0.2676919");
+        }
+
+        @Test
+        void returnsZeroWhenThereIsNoFinancialCost() {
+            List<InstallmentScheduleRow> rows = List.of(
+                    row(1, LocalDate.of(2026, 12, 5), "60.00"),
+                    row(2, LocalDate.of(2027, 1, 5), "60.00"),
+                    row(3, LocalDate.of(2027, 2, 5), "60.00"));
+
+            BigDecimal tcea = engine.calculateCashFlowTcea(new BigDecimal("180.00"), LocalDate.of(2026, 11, 10), rows);
+
+            assertThat(tcea).isEqualByComparingTo("0.0000000000");
         }
     }
 }

@@ -346,6 +346,7 @@ public class PurchaseService {
                 (short) effectiveInstallments,
                 totalCredit,
                 PurchaseStatus.REGISTRADA);
+        compra.setCondicionId(cond.getIdCondicion());
         Compra savedCompra = compraRepository.save(compra);
 
         for (int i = 0; i < lines.size(); i++) {
@@ -463,7 +464,9 @@ public class PurchaseService {
                 firstPaymentDate = compra.getFechaHora().toLocalDate();
             }
         } else {
-            CondicionCrediticia cond = clientBalanceService.requireActiveCondition(compra.getCliente().getIdCliente());
+            CondicionCrediticia cond = clientBalanceService.resolveConditionForPurchase(
+                    compra,
+                    clientBalanceService.requireActiveCondition(compra.getCliente().getIdCliente()));
             CycleResolution cycle = CommercialCalendar.resolveCycleForPurchase(
                     compra.getFechaHora(),
                     cond.getDiaCorte(),

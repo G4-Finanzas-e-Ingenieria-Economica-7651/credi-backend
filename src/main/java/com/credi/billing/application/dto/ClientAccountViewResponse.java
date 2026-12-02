@@ -31,6 +31,10 @@ import java.util.List;
  * @param purchasesSize requested page size
  * @param purchasesTotalElements total number of customer purchases
  * @param purchasesTotalPages total number of purchase pages
+ * @param projectedUpcomingTotal amount due on the nearest future date, adding issued statements,
+ *     unbilled installments and unbilled single payments
+ * @param projectedUpcomingDueDate nearest future due date, or {@code null}
+ * @param projectedUpcomingItemCount number of obligations due on that date
  */
 public record ClientAccountViewResponse(
         String storeName,
@@ -53,7 +57,64 @@ public record ClientAccountViewResponse(
         int purchasesPage,
         int purchasesSize,
         long purchasesTotalElements,
-        int purchasesTotalPages) {
+        int purchasesTotalPages,
+        BigDecimal projectedUpcomingTotal,
+        LocalDate projectedUpcomingDueDate,
+        int projectedUpcomingItemCount) {
+
+    /**
+     * Backward-compatible constructor without projected upcoming figures.
+     *
+     * @param storeName commercial name of the store
+     * @param clientFirstName customer given names
+     * @param clientFullName customer full name
+     * @param clientCode store-scoped customer code
+     * @param documentNumber customer document number
+     * @param currency contracted currency code
+     * @param dueDate statement payment date
+     * @param overdueDays days overdue
+     * @param totalDueToday total payable today
+     * @param imputationBreakdown Art. 1257 C.C. breakdown
+     * @param creditLimit approved credit line limit
+     * @param totalDebt total active exposure
+     * @param availableCredit remaining availability
+     * @param purchases purchase list
+     * @param activeCondition active contracted credit terms
+     * @param upcomingCutoffsTotal billed statements not yet due
+     * @param nextUpcomingDueDate earliest upcoming statement due date
+     * @param purchasesPage purchase page index
+     * @param purchasesSize page size
+     * @param purchasesTotalElements total purchases
+     * @param purchasesTotalPages total purchase pages
+     */
+    public ClientAccountViewResponse(
+            String storeName,
+            String clientFirstName,
+            String clientFullName,
+            String clientCode,
+            String documentNumber,
+            CurrencyCode currency,
+            LocalDate dueDate,
+            int overdueDays,
+            BigDecimal totalDueToday,
+            PaymentAllocationBreakdownDto imputationBreakdown,
+            BigDecimal creditLimit,
+            BigDecimal totalDebt,
+            BigDecimal availableCredit,
+            List<AccountPurchaseItemResponse> purchases,
+            CreditConditionDto activeCondition,
+            BigDecimal upcomingCutoffsTotal,
+            LocalDate nextUpcomingDueDate,
+            int purchasesPage,
+            int purchasesSize,
+            long purchasesTotalElements,
+            int purchasesTotalPages) {
+        this(storeName, clientFirstName, clientFullName, clientCode, documentNumber, currency, dueDate,
+                overdueDays, totalDueToday, imputationBreakdown, creditLimit, totalDebt, availableCredit,
+                purchases, activeCondition, upcomingCutoffsTotal, nextUpcomingDueDate, purchasesPage,
+                purchasesSize, purchasesTotalElements, purchasesTotalPages,
+                upcomingCutoffsTotal, nextUpcomingDueDate, 0);
+    }
 
     /**
      * Backward-compatible constructor defaulting upcoming and pagination metadata.

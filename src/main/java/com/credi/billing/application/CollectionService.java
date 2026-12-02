@@ -213,14 +213,17 @@ public class CollectionService {
 
         LocalDate today = LocalDate.now(clock);
         LocalDate effectiveDate = paymentDate != null ? paymentDate : today;
-        String compRateLabel = CutoffOverdueCalculator.formatRateLabel(cond.toCompensatoryInterestRate());
-        String moraRateLabel = CutoffOverdueCalculator.formatRateLabel(cond.toMoratoryInterestRate());
-
         List<Corte> unpaid = corteRepository.findByClienteIdAndEstadoInOrderByFechaPagoAsc(
                 clientId, List.of(CutoffStatus.GENERADO, CutoffStatus.VENCIDO));
         List<Corte> dueOrOverdue = unpaid.stream()
                 .filter(c -> !c.getFechaPago().isAfter(effectiveDate))
                 .toList();
+        // Rate badges show the version agreed for the statement being collected, not later edits.
+        CondicionCrediticia labelCond = dueOrOverdue.isEmpty()
+                ? cond
+                : cutoffOverdueCalculator.resolveForCutoff(dueOrOverdue.get(0), cond);
+        String compRateLabel = CutoffOverdueCalculator.formatRateLabel(labelCond.toCompensatoryInterestRate());
+        String moraRateLabel = CutoffOverdueCalculator.formatRateLabel(labelCond.toMoratoryInterestRate());
         List<Corte> upcoming = unpaid.stream()
                 .filter(c -> c.getFechaPago().isAfter(effectiveDate))
                 .toList();
@@ -410,6 +413,8 @@ public class CollectionService {
         auditDetails.put("interesCompAdicional", savedPago.getInteresCompAdicional());
         auditDetails.put("capital", savedPago.getCapital());
         auditDetails.put("codigoComprobante", savedPago.getCodigoComprobante());
+        CondicionCrediticia agreedCond = cutoffOverdueCalculator.resolveForCutoff(corte, cond);
+        auditDetails.put("condicionPactada", String.valueOf(agreedCond.getIdCondicion()));
         auditLogService.logCurrent("REGISTRAR_PAGO", "PAGO", savedPago.getIdPago(), auditDetails);
 
         return buildReceiptAndRefreshExposure(savedPago, corte.getIdCorte(), cliente, cond);
@@ -470,7 +475,9 @@ public class CollectionService {
         int elapsedDays = CommercialCalendar.daysBetween(purchaseDate, effectiveDate);
         BigDecimal capital = compra.getTotalCredito().setScale(2, RoundingMode.HALF_UP);
         BigDecimal accruedInterest = financialEngine.calculateSinglePaymentInterest(
-                capital, cond.toCompensatoryInterestRate(), elapsedDays);
+                capital,
+                cutoffOverdueCalculator.resolveForPurchase(compra, cond).toCompensatoryInterestRate(),
+                elapsedDays);
         BigDecimal totalDue = capital.add(accruedInterest).setScale(2, RoundingMode.HALF_UP);
 
         PaymentAllocationResult allocation;
@@ -566,7 +573,6 @@ public class CollectionService {
             List<Corte> upcomingCutoffs,
             LocalDate effectiveDate) {
         List<EarlySettlementOptionDto> options = new ArrayList<>();
-        InterestRate compRate = cond.toCompensatoryInterestRate();
 
         List<Compra> unbilledSingles = compraRepository.findUnbilledPurchases(
                 clientId, PurchaseModality.PAGO_UNICO, PurchaseStatus.REGISTRADA);
@@ -578,11 +584,13 @@ public class CollectionService {
             if (effectiveDate.isBefore(purchaseDate)) {
                 throw invalidPaymentDateException(effectiveDate, purchaseDate);
             }
+            CondicionCrediticia agreed = cutoffOverdueCalculator.resolveForPurchase(compra, cond);
+            InterestRate compRate = agreed.toCompensatoryInterestRate();
             CycleResolution cycle = CommercialCalendar.resolveCycleForPurchase(
                     compra.getFechaHora(),
-                    cond.getDiaCorte(),
-                    cond.getHoraCorte(),
-                    cond.getDiaPago());
+                    agreed.getDiaCorte(),
+                    agreed.getHoraCorte(),
+                    agreed.getDiaPago());
             LocalDate scheduledDueDate = cycle.paymentDate();
             int elapsedDays = CommercialCalendar.daysBetween(purchaseDate, effectiveDate);
             int scheduledDays = CommercialCalendar.daysBetween(purchaseDate, scheduledDueDate);
@@ -644,7 +652,7 @@ public class CollectionService {
             Corte corte,
             CondicionCrediticia cond,
             LocalDate effectiveDate) {
-        InterestRate compRate = cond.toCompensatoryInterestRate();
+        CondicionCrediticia cutoffCond = cutoffOverdueCalculator.resolveForCutoff(corte, cond);
         List<ItemCorte> items = corte.getIdCorte() == null
                 ? List.of()
                 : itemCorteRepository.findByCorteIdCorteOrderByTipoItemAsc(corte.getIdCorte());
@@ -685,7 +693,9 @@ public class CollectionService {
                 }
                 int elapsed = CommercialCalendar.daysBetween(purchaseDate, effectiveDate);
                 BigDecimal recalculated = financialEngine.calculateSinglePaymentInterest(
-                        item.getCapital(), compRate, elapsed);
+                        item.getCapital(),
+                        cutoffOverdueCalculator.resolveForPurchase(compra, cutoffCond).toCompensatoryInterestRate(),
+                        elapsed);
                 accruedInterest = accruedInterest.add(recalculated).setScale(2, RoundingMode.HALF_UP);
                 earliestPurchaseDate = earliest(earliestPurchaseDate, purchaseDate);
                 if (compra != null) {

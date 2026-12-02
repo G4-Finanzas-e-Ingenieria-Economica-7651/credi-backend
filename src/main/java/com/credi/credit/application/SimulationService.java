@@ -182,7 +182,9 @@ public class SimulationService {
                 plan.totalPayable(),
                 plan.totalInterest(),
                 formulaSummary,
-                schedule);
+                schedule,
+                financialEngine.calculateCashFlowTcea(
+                        plan.initialPrincipal(), purchaseDateTime.toLocalDate(), plan.schedule()));
     }
 
     private LocalDateTime parsePurchaseDateTime(String raw) {

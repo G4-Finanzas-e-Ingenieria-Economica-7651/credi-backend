@@ -146,7 +146,10 @@ public class AccountStatementService {
                 purchasesPage.page(),
                 purchasesPage.size(),
                 purchasesPage.totalElements(),
-                purchasesPage.totalPages());
+                purchasesPage.totalPages(),
+                exposure.projectedUpcomingTotal(),
+                exposure.projectedUpcomingDueDate(),
+                exposure.projectedUpcomingItemCount());
     }
 
     /**
@@ -212,7 +215,10 @@ public class AccountStatementService {
                 purchasesPage.page(),
                 purchasesPage.size(),
                 purchasesPage.totalElements(),
-                purchasesPage.totalPages());
+                purchasesPage.totalPages(),
+                exposure.projectedUpcomingTotal(),
+                exposure.projectedUpcomingDueDate(),
+                exposure.projectedUpcomingItemCount());
     }
 
     private String resolveStatusBadge(ClientHealthStatus healthStatus, int overdueDays) {

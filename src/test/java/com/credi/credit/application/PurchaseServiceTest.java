@@ -99,6 +99,8 @@ class PurchaseServiceTest {
     @BeforeEach
     void setUp() {
         financialEngine = new FinancialEngine();
+        when(clientBalanceService.resolveConditionForPurchase(any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
         service = new PurchaseService(
                 clienteRepository,
                 compraRepository,

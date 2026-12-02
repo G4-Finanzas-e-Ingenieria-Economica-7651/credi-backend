@@ -40,6 +40,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -140,7 +141,8 @@ public class ClientBalanceService {
                 itemCorteRepository,
                 pagoRepository,
                 financialEngine,
-                new CutoffOverdueCalculator(itemCorteRepository, compraRepository, cuotaRepository, financialEngine),
+                new CutoffOverdueCalculator(
+                        itemCorteRepository, compraRepository, cuotaRepository, financialEngine, condicionRepository),
                 exposureCache,
                 clock);
     }
@@ -200,6 +202,17 @@ public class ClientBalanceService {
     }
 
     /**
+     * Returns the credit condition agreed when the purchase was registered.
+     *
+     * @param compra credit purchase
+     * @param fallback condition used for legacy purchases without a pinned version
+     * @return agreed condition
+     */
+    public CondicionCrediticia resolveConditionForPurchase(Compra compra, CondicionCrediticia fallback) {
+        return cutoffOverdueCalculator.resolveForPurchase(compra, fallback);
+    }
+
+    /**
      * Loads the active credit condition for a customer or throws HTTP 404 if missing.
      *
      * @param clientId customer UUID
@@ -241,8 +254,6 @@ public class ClientBalanceService {
             Cliente cliente,
             CondicionCrediticia activeCondition,
             LocalDate today) {
-        InterestRate compRate = activeCondition.toCompensatoryInterestRate();
-
         List<Corte> allCortes = corteRepository.findByClienteIdOrderByFechaHoraCorteDesc(cliente.getIdCliente());
         List<Corte> unpaidCortes = allCortes.stream()
                 .filter(c -> c.getEstado() != CutoffStatus.PAGADO)
@@ -315,21 +326,41 @@ public class ClientBalanceService {
         List<Compra> unbilledSingles = compraRepository.findUnbilledPurchases(
                 cliente.getIdCliente(), PurchaseModality.PAGO_UNICO, PurchaseStatus.REGISTRADA);
         BigDecimal unbilledSinglesWithInterest = ZERO_MONEY;
+        TreeMap<LocalDate, UpcomingBucket> upcomingByDate = new TreeMap<>();
+        for (Corte corte : upcomingCortes) {
+            upcomingByDate.computeIfAbsent(corte.getFechaPago(), d -> new UpcomingBucket())
+                    .add(corte.getTotalCorte());
+        }
+        for (Cuota cuota : cuotaRepository.findUnbilledInstallments(
+                cliente.getIdCliente(),
+                List.of(InstallmentStatus.PENDIENTE, InstallmentStatus.EXIGIBLE),
+                PurchaseStatus.REGISTRADA)) {
+            if (cuota.getFechaVencimiento() != null && cuota.getFechaVencimiento().isAfter(today)) {
+                upcomingByDate.computeIfAbsent(cuota.getFechaVencimiento(), d -> new UpcomingBucket())
+                        .add(cuota.getImporte());
+            }
+        }
         for (Compra compra : unbilledSingles) {
+            CondicionCrediticia agreed = cutoffOverdueCalculator.resolveForPurchase(compra, activeCondition);
             CycleResolution cycle = CommercialCalendar.resolveCycleForPurchase(
                     compra.getFechaHora(),
-                    activeCondition.getDiaCorte(),
-                    activeCondition.getHoraCorte(),
-                    activeCondition.getDiaPago());
+                    agreed.getDiaCorte(),
+                    agreed.getHoraCorte(),
+                    agreed.getDiaPago());
             int elapsedDays = CommercialCalendar.daysBetween(
                     compra.getFechaHora().toLocalDate(), cycle.paymentDate());
             BigDecimal interest = financialEngine.calculateSinglePaymentInterest(
-                    compra.getTotalCredito(), compRate, elapsedDays);
+                    compra.getTotalCredito(), agreed.toCompensatoryInterestRate(), elapsedDays);
             BigDecimal totalWithInterest = compra.getTotalCredito().add(interest)
                     .setScale(2, RoundingMode.HALF_UP);
             unbilledSinglesWithInterest = unbilledSinglesWithInterest.add(totalWithInterest)
                     .setScale(2, RoundingMode.HALF_UP);
+            if (cycle.paymentDate().isAfter(today)) {
+                upcomingByDate.computeIfAbsent(cycle.paymentDate(), d -> new UpcomingBucket())
+                        .add(totalWithInterest);
+            }
         }
+        Map.Entry<LocalDate, UpcomingBucket> nextProjected = upcomingByDate.firstEntry();
 
         BigDecimal totalBilledUnpaidWithMora = dueCutoffsWithMora.add(upcomingCutoffsTotal)
                 .setScale(2, RoundingMode.HALF_UP);
@@ -359,7 +390,21 @@ public class ClientBalanceService {
                 upcomingCutoffsTotal,
                 nextUpcomingDueDate,
                 latestClosedCutoff,
-                totalOverdueCompensatory);
+                totalOverdueCompensatory,
+                nextProjected == null ? ZERO_MONEY : nextProjected.getValue().total,
+                nextProjected == null ? null : nextProjected.getKey(),
+                nextProjected == null ? 0 : nextProjected.getValue().count);
+    }
+
+    /** Running total of obligations that fall due on the same future date. */
+    private static final class UpcomingBucket {
+        private BigDecimal total = ZERO_MONEY;
+        private int count;
+
+        void add(BigDecimal amount) {
+            total = total.add(amount == null ? BigDecimal.ZERO : amount).setScale(2, RoundingMode.HALF_UP);
+            count++;
+        }
     }
 
     /**
@@ -399,7 +444,8 @@ public class ClientBalanceService {
                 cond.getDiaPago(),
                 cond.getPlazoMaxMeses(),
                 compRate.toAnnualEffectiveRounded10(),
-                compRate.toMonthlyEffectiveRounded10());
+                compRate.toMonthlyEffectiveRounded10(),
+                exposure.totalPayableToday());
     }
 
     /**
@@ -485,7 +531,6 @@ public class ClientBalanceService {
         if (compras.isEmpty()) {
             return List.of();
         }
-        InterestRate compRate = activeCondition.toCompensatoryInterestRate();
         List<UUID> installmentCompraIds = compras.stream()
                 .filter(c -> c.getModalidad() == PurchaseModality.CUOTAS)
                 .map(Compra::getIdCompra)
@@ -522,15 +567,16 @@ public class ClientBalanceService {
         List<AccountPurchaseItemResponse> result = new ArrayList<>(compras.size());
         for (Compra compra : compras) {
             if (compra.getModalidad() == PurchaseModality.PAGO_UNICO) {
+                CondicionCrediticia agreed = cutoffOverdueCalculator.resolveForPurchase(compra, activeCondition);
                 CycleResolution cycle = CommercialCalendar.resolveCycleForPurchase(
                         compra.getFechaHora(),
-                        activeCondition.getDiaCorte(),
-                        activeCondition.getHoraCorte(),
-                        activeCondition.getDiaPago());
+                        agreed.getDiaCorte(),
+                        agreed.getHoraCorte(),
+                        agreed.getDiaPago());
                 LocalDate dueDate = cycle.paymentDate();
                 int elapsedDays = CommercialCalendar.daysBetween(compra.getFechaHora().toLocalDate(), dueDate);
                 BigDecimal interest = financialEngine.calculateSinglePaymentInterest(
-                        compra.getTotalCredito(), compRate, elapsedDays);
+                        compra.getTotalCredito(), agreed.toCompensatoryInterestRate(), elapsedDays);
                 BigDecimal totalWithInterest = compra.getTotalCredito().add(interest).setScale(2, RoundingMode.HALF_UP);
                 String statusLabel = resolveSinglePaymentLabel(compra.getEstado(), dueDate, today);
 
@@ -694,6 +740,10 @@ public class ClientBalanceService {
      * @param nextUpcomingDueDate earliest due date among upcoming statements, or {@code null}
      * @param latestClosedCutoff most recent cut-off statement with cycle date {@code <= today}
      * @param overdueCompensatoryInterest additional compensatory interest accrued past due date
+     * @param projectedUpcomingTotal amount falling due on the nearest future date, adding issued
+     *     statements, unbilled installments and unbilled single payments (informative, not part of debt)
+     * @param projectedUpcomingDueDate nearest future due date, or {@code null}
+     * @param projectedUpcomingItemCount number of obligations falling due on that date
      */
     public record ClientExposureSnapshot(
             ClientHealthStatus healthStatus,
@@ -710,7 +760,66 @@ public class ClientBalanceService {
             BigDecimal upcomingCutoffsTotal,
             LocalDate nextUpcomingDueDate,
             Corte latestClosedCutoff,
-            BigDecimal overdueCompensatoryInterest) {
+            BigDecimal overdueCompensatoryInterest,
+            BigDecimal projectedUpcomingTotal,
+            LocalDate projectedUpcomingDueDate,
+            int projectedUpcomingItemCount) {
+
+        /**
+         * Backward-compatible constructor without projected upcoming figures.
+         *
+         * @param healthStatus visual portfolio health indicator
+         * @param overdueDays days overdue on the oldest due/overdue cut-off statement
+         * @param currentDebt total active credit exposure
+         * @param availableCredit remaining credit availability floored at {@code 0.00}
+         * @param lateFeeInterest accrued moratory interest across due/overdue statements
+         * @param compensatoryInterest total compensatory interest across due/overdue statements
+         * @param principalDue billed principal across due/overdue statements
+         * @param statementBaseTotal aggregate statement base total
+         * @param totalPayableToday aggregate amount due today
+         * @param oldestUnpaidCutoff oldest due/overdue statement or {@code null}
+         * @param latestCutoff most recent statement or {@code null}
+         * @param upcomingCutoffsTotal sum of upcoming statements
+         * @param nextUpcomingDueDate earliest upcoming due date or {@code null}
+         * @param latestClosedCutoff latest closed statement or {@code null}
+         * @param overdueCompensatoryInterest additional compensatory interest accrued past due date
+         */
+        public ClientExposureSnapshot(
+                ClientHealthStatus healthStatus,
+                int overdueDays,
+                BigDecimal currentDebt,
+                BigDecimal availableCredit,
+                BigDecimal lateFeeInterest,
+                BigDecimal compensatoryInterest,
+                BigDecimal principalDue,
+                BigDecimal statementBaseTotal,
+                BigDecimal totalPayableToday,
+                Corte oldestUnpaidCutoff,
+                Corte latestCutoff,
+                BigDecimal upcomingCutoffsTotal,
+                LocalDate nextUpcomingDueDate,
+                Corte latestClosedCutoff,
+                BigDecimal overdueCompensatoryInterest) {
+            this(
+                    healthStatus,
+                    overdueDays,
+                    currentDebt,
+                    availableCredit,
+                    lateFeeInterest,
+                    compensatoryInterest,
+                    principalDue,
+                    statementBaseTotal,
+                    totalPayableToday,
+                    oldestUnpaidCutoff,
+                    latestCutoff,
+                    upcomingCutoffsTotal,
+                    nextUpcomingDueDate,
+                    latestClosedCutoff,
+                    overdueCompensatoryInterest,
+                    upcomingCutoffsTotal,
+                    nextUpcomingDueDate,
+                    0);
+        }
 
         /**
          * Backward-compatible constructor defaulting overdue compensatory interest to zero.

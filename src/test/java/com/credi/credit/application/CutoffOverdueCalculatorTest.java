@@ -20,6 +20,7 @@ import com.credi.credit.domain.model.InstallmentStatus;
 import com.credi.credit.domain.model.PurchaseModality;
 import com.credi.credit.domain.model.PurchaseStatus;
 import com.credi.credit.domain.repository.CompraRepository;
+import com.credi.credit.domain.repository.CondicionCrediticiaRepository;
 import com.credi.credit.domain.repository.CuotaRepository;
 import com.credi.credit.domain.service.FinancialEngine;
 import com.credi.shared.domain.valueobject.CurrencyCode;
@@ -57,6 +58,8 @@ class CutoffOverdueCalculatorTest {
     private CompraRepository compraRepository;
     @Mock
     private CuotaRepository cuotaRepository;
+    @Mock
+    private CondicionCrediticiaRepository condicionRepository;
 
     private CutoffOverdueCalculator calculator;
 
@@ -196,6 +199,66 @@ class CutoffOverdueCalculatorTest {
             assertThat(eval.overdueDays()).isEqualTo(66);
             assertThat(eval.overdueCompensatory()).isEqualByComparingTo("9.56");
             assertThat(eval.totalCompensatory()).isEqualByComparingTo("11.83");
+            assertThat(eval.moratoryInterest()).isEqualByComparingTo("1.91");
+            assertThat(eval.totalDue()).isEqualByComparingTo("313.74");
+        }
+
+        /**
+         * Verifies that editing Jorge's rates after the statement was issued (new active version
+         * 30% / 10%) keeps collecting 313.74 with the agreed 18.50% / 3.50% version.
+         */
+        @Test
+        void keepsAgreedRatesForCli003JorgeAfterConditionEdit() {
+            // Arrange
+            UUID jorgeId = UUID.fromString("33333333-3333-4333-8333-000000000003");
+            UUID corteId = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-000000000003");
+            UUID compraId = UUID.fromString("66666666-6666-4666-8666-000000000005");
+            UUID agreedId = UUID.fromString("44444444-4444-4444-8444-000000000003");
+            UUID editedId = UUID.fromString("44444444-4444-4444-8444-000000000099");
+
+            Cliente jorge = new Cliente(
+                    STORE_ID, USER_ID, "CLI-003", DocumentType.DNI, "10928374",
+                    "Jorge Luis", "Benitez Prado", "987654323", "Av. Canto Grande",
+                    ClientStatus.BLOQUEADO, LocalDateTime.of(2026, 8, 1, 9, 0));
+            ReflectionTestUtils.setField(jorge, "idCliente", jorgeId);
+            CondicionCrediticia agreed = buildTeaCondition(jorge);
+            ReflectionTestUtils.setField(agreed, "idCondicion", agreedId);
+            CondicionCrediticia edited = new CondicionCrediticia(
+                    jorge, CurrencyCode.PEN, new BigDecimal("500.00"), (short) 3, (short) 25,
+                    LocalTime.of(23, 59), (short) 5, RateType.EFECTIVA, RatePeriod.ANUAL,
+                    new BigDecimal("0.3000000000"), null, RateType.EFECTIVA, RatePeriod.ANUAL,
+                    new BigDecimal("0.1000000000"), null, true, LocalDateTime.of(2026, 11, 10, 9, 0));
+            ReflectionTestUtils.setField(edited, "idCondicion", editedId);
+
+            Corte corte = new Corte(
+                    jorgeId, LocalDateTime.of(2026, 8, 25, 23, 59), LocalDate.of(2026, 9, 5),
+                    new BigDecimal("300.00"), new BigDecimal("2.27"), new BigDecimal("302.27"),
+                    CutoffStatus.VENCIDO);
+            ReflectionTestUtils.setField(corte, "idCorte", corteId);
+            corte.setCondicionId(agreedId);
+            Compra rec7650 = new Compra(
+                    jorge, USER_ID, "REC-7650", "Canasta basica mensual",
+                    LocalDateTime.of(2026, 8, 20, 16, 10), CurrencyCode.PEN,
+                    PurchaseModality.PAGO_UNICO, (short) 1, new BigDecimal("300.00"), PurchaseStatus.REGISTRADA);
+            rec7650.setCondicionId(agreedId);
+            ItemCorte item = new ItemCorte(
+                    corte, compraId, null, CutoffItemType.COMPRA,
+                    new BigDecimal("300.00"), new BigDecimal("2.27"), new BigDecimal("302.27"));
+
+            when(itemCorteRepository.findByCorteIdCorteOrderByTipoItemAsc(corteId)).thenReturn(List.of(item));
+            when(compraRepository.findById(compraId)).thenReturn(Optional.of(rec7650));
+            when(condicionRepository.findById(agreedId)).thenReturn(Optional.of(agreed));
+            CutoffOverdueCalculator pinnedCalculator = new CutoffOverdueCalculator(
+                    itemCorteRepository, compraRepository, cuotaRepository, new FinancialEngine(),
+                    condicionRepository);
+
+            // Act
+            CutoffOverdueCalculator.CutoffOverdueEvaluation eval = pinnedCalculator.evaluate(
+                    corte, edited, LocalDate.of(2026, 11, 10));
+
+            // Assert
+            assertThat(pinnedCalculator.resolveForCutoff(corte, edited)).isSameAs(agreed);
+            assertThat(eval.overdueCompensatory()).isEqualByComparingTo("9.56");
             assertThat(eval.moratoryInterest()).isEqualByComparingTo("1.91");
             assertThat(eval.totalDue()).isEqualByComparingTo("313.74");
         }

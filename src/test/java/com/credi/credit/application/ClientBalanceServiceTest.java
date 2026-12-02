@@ -433,6 +433,70 @@ class ClientBalanceServiceTest {
             assertThat(afterCutoff.upcomingCutoffsTotal()).isEqualByComparingTo(expectedTotal);
             assertThat(afterCutoff.nextUpcomingDueDate()).isEqualTo(LocalDate.of(2026, 12, 5));
             assertThat(afterCutoff.oldestUnpaidCutoff()).isNull();
+            assertThat(beforeCutoff.projectedUpcomingTotal()).isEqualByComparingTo(expectedTotal);
+            assertThat(beforeCutoff.projectedUpcomingDueDate()).isEqualTo(LocalDate.of(2026, 12, 5));
+            assertThat(afterCutoff.projectedUpcomingTotal()).isEqualByComparingTo(expectedTotal);
+            assertThat(afterCutoff.projectedUpcomingItemCount()).isEqualTo(1);
+        }
+
+        /**
+         * Verifies the projected next due amount adds an unbilled installment and an unbilled single
+         * payment falling on the same date before the statement exists (Maria: 103.84 + single).
+         */
+        @Test
+        void computeExposureProjectsNextDueDateFromUnbilledObligations() {
+            // Arrange
+            UUID clientId = UUID.randomUUID();
+            Cliente cliente = buildClient(clientId, ClientStatus.ACTIVO);
+            CondicionCrediticia cond = new CondicionCrediticia(
+                    cliente, CurrencyCode.PEN, new BigDecimal("1000.00"), (short) 12, (short) 25,
+                    LocalTime.of(23, 59), (short) 5, RateType.EFECTIVA, RatePeriod.ANUAL,
+                    new BigDecimal("0.1850000000"), null, RateType.EFECTIVA, RatePeriod.ANUAL,
+                    new BigDecimal("0.0350000000"), null, true, LocalDateTime.of(2026, 9, 1, 9, 0));
+            ReflectionTestUtils.setField(cond, "idCondicion", UUID.randomUUID());
+
+            Compra single = new Compra(
+                    cliente, USER_ID, "REC-9101", "Abarrotes", LocalDateTime.of(2026, 11, 8, 10, 0),
+                    CurrencyCode.PEN, PurchaseModality.PAGO_UNICO, (short) 1,
+                    new BigDecimal("24.50"), PurchaseStatus.REGISTRADA);
+            BigDecimal singleTotal = new BigDecimal("24.50").add(financialEngine.calculateSinglePaymentInterest(
+                    new BigDecimal("24.50"), cond.toCompensatoryInterestRate(), 27));
+            Compra installmentPurchase = new Compra(
+                    cliente, USER_ID, "REC-8102", "Azucar y harina", LocalDateTime.of(2026, 9, 15, 10, 15),
+                    CurrencyCode.PEN, PurchaseModality.CUOTAS, (short) 3,
+                    new BigDecimal("300.00"), PurchaseStatus.REGISTRADA);
+            Financiamiento fin = new Financiamiento(
+                    installmentPurchase, new BigDecimal("300.00"), (short) 20, new BigDecimal("302.84"),
+                    new BigDecimal("0.0142457484"), LocalDate.of(2026, 11, 5), (short) 3,
+                    new BigDecimal("103.84"));
+            Cuota december = new Cuota(
+                    fin, (short) 2, LocalDate.of(2026, 12, 5), new BigDecimal("100.95"),
+                    new BigDecimal("2.89"), new BigDecimal("103.84"), new BigDecimal("102.36"),
+                    InstallmentStatus.PENDIENTE);
+            Cuota january = new Cuota(
+                    fin, (short) 3, LocalDate.of(2027, 1, 5), new BigDecimal("102.36"),
+                    new BigDecimal("1.46"), new BigDecimal("103.82"), BigDecimal.ZERO,
+                    InstallmentStatus.PENDIENTE);
+
+            List<InstallmentStatus> statuses = List.of(InstallmentStatus.PENDIENTE, InstallmentStatus.EXIGIBLE);
+            when(cuotaRepository.sumUnbilledInstallmentsAmount(clientId, statuses, PurchaseStatus.REGISTRADA))
+                    .thenReturn(new BigDecimal("207.66"));
+            when(cuotaRepository.findUnbilledInstallments(clientId, statuses, PurchaseStatus.REGISTRADA))
+                    .thenReturn(List.of(december, january));
+            when(corteRepository.findByClienteIdOrderByFechaHoraCorteDesc(clientId)).thenReturn(List.of());
+            when(compraRepository.findUnbilledPurchases(
+                    clientId, PurchaseModality.PAGO_UNICO, PurchaseStatus.REGISTRADA))
+                    .thenReturn(List.of(single));
+
+            // Act
+            ClientBalanceService.ClientExposureSnapshot exposure = service.computeExposure(cliente, cond);
+
+            // Assert
+            assertThat(exposure.upcomingCutoffsTotal()).isEqualByComparingTo("0.00");
+            assertThat(exposure.projectedUpcomingDueDate()).isEqualTo(LocalDate.of(2026, 12, 5));
+            assertThat(exposure.projectedUpcomingTotal())
+                    .isEqualByComparingTo(new BigDecimal("103.84").add(singleTotal));
+            assertThat(exposure.projectedUpcomingItemCount()).isEqualTo(2);
         }
 
         /**

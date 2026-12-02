@@ -52,6 +52,25 @@ public interface CuotaRepository extends JpaRepository<Cuota, UUID> {
             @Param("compraEstado") PurchaseStatus compraEstado);
 
     /**
+     * Lists installments of a customer not yet billed into any cut-off statement, earliest first.
+     *
+     * @param idCliente customer UUID
+     * @param estados installment statuses to include
+     * @param compraEstado parent purchase status (typically {@code REGISTRADA})
+     * @return unbilled installments ordered by due date
+     */
+    @Query("SELECT c FROM Cuota c "
+            + "WHERE c.financiamiento.compra.cliente.idCliente = :idCliente "
+            + "AND c.estado IN :estados "
+            + "AND c.financiamiento.compra.estado = :compraEstado "
+            + "AND NOT EXISTS (SELECT 1 FROM ItemCorte ic WHERE ic.cuotaId = c.idCuota) "
+            + "ORDER BY c.fechaVencimiento ASC")
+    List<Cuota> findUnbilledInstallments(
+            @Param("idCliente") UUID idCliente,
+            @Param("estados") Collection<InstallmentStatus> estados,
+            @Param("compraEstado") PurchaseStatus compraEstado);
+
+    /**
      * Lists installments for a customer matching any of the supplied statuses.
      *
      * @param idCliente customer UUID

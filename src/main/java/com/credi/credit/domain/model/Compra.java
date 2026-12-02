@@ -65,6 +65,9 @@ public class Compra {
     @Column(name = "estado", nullable = false, length = 15)
     private PurchaseStatus estado;
 
+    @Column(name = "id_condicion")
+    private UUID condicionId;
+
     /**
      * Default constructor required by JPA.
      */
@@ -214,5 +217,23 @@ public class Compra {
      */
     public void setEstado(PurchaseStatus estado) {
         this.estado = estado;
+    }
+
+    /**
+     * Returns the credit-condition version agreed when the purchase was registered.
+     *
+     * @return agreed condition identifier, or {@code null} for legacy rows
+     */
+    public UUID getCondicionId() {
+        return condicionId;
+    }
+
+    /**
+     * Pins the credit-condition version agreed for this purchase.
+     *
+     * @param condicionId agreed condition identifier
+     */
+    public void setCondicionId(UUID condicionId) {
+        this.condicionId = condicionId;
     }
 }

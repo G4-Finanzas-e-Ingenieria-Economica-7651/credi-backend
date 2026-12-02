@@ -246,6 +246,86 @@ public class FinancialEngine {
     }
 
     /**
+     * Computes the TCEA as the internal rate of return of the dated cash flows of a schedule:
+     * {@code P = sum(R_k / (1 + TCEA)^(d_k / 360))}, where {@code d_k} are the real calendar days
+     * from the purchase date to each due date. Credi charges no fees or insurance, so the TCEA
+     * only reflects compensatory interest (including the grace period).
+     *
+     * @param initialPrincipal amount financed at the purchase date
+     * @param originDate purchase date
+     * @param rows installment schedule
+     * @return annual TCEA as a decimal fraction with 10 decimals; {@code 0} when there is no financial cost
+     */
+    public BigDecimal calculateCashFlowTcea(
+            BigDecimal initialPrincipal,
+            LocalDate originDate,
+            List<InstallmentScheduleRow> rows) {
+        Objects.requireNonNull(originDate, "Origin date must not be null.");
+        BigDecimal zero = BigDecimal.ZERO.setScale(10, RoundingMode.HALF_UP);
+        if (initialPrincipal == null || initialPrincipal.signum() <= 0 || rows == null || rows.isEmpty()) {
+            return zero;
+        }
+        List<double[]> flows = new ArrayList<>(rows.size());
+        double totalFlows = 0.0;
+        for (InstallmentScheduleRow row : rows) {
+            if (row.totalInstallment() == null || row.totalInstallment().signum() <= 0) {
+                continue;
+            }
+            int days = Math.max(1, CommercialCalendar.daysBetween(originDate, row.dueDate()));
+            double amount = row.totalInstallment().doubleValue();
+            flows.add(new double[] {amount, days / 360.0});
+            totalFlows += amount;
+        }
+        double principal = initialPrincipal.doubleValue();
+        if (flows.isEmpty() || totalFlows <= principal) {
+            return zero;
+        }
+
+        double low = 0.0;
+        double high = 1.0;
+        while (presentValueGap(flows, principal, high) > 0.0) {
+            if (high >= 1.0e6) {
+                // Not bracketed below 100,000,000 % (degenerate tiny amounts); report the cap.
+                return BigDecimal.valueOf(high).setScale(10, RoundingMode.HALF_UP);
+            }
+            low = high;
+            high *= 2.0;
+        }
+        double rate = (low + high) / 2.0;
+        for (int i = 0; i < 100; i++) {
+            double gap = presentValueGap(flows, principal, rate);
+            if (Math.abs(gap) < 1.0e-13) {
+                break;
+            }
+            if (gap > 0.0) {
+                low = rate;
+            } else {
+                high = rate;
+            }
+            double derivative = 0.0;
+            for (double[] flow : flows) {
+                derivative -= flow[0] * flow[1] * Math.pow(1.0 + rate, -flow[1] - 1.0);
+            }
+            double candidate = derivative == 0.0 ? Double.NaN : rate - gap / derivative;
+            rate = Double.isFinite(candidate) && candidate > low && candidate < high
+                    ? candidate
+                    : (low + high) / 2.0;
+            if (high - low < 1.0e-15) {
+                break;
+            }
+        }
+        return BigDecimal.valueOf(rate).setScale(10, RoundingMode.HALF_UP);
+    }
+
+    private static double presentValueGap(List<double[]> flows, double principal, double rate) {
+        double presentValue = 0.0;
+        for (double[] flow : flows) {
+            presentValue += flow[0] / Math.pow(1.0 + rate, flow[1]);
+        }
+        return presentValue - principal;
+    }
+
+    /**
      * Computes overdue moratory interest accrued on an unpaid cut-off total after its due date.
      *
      * <p>Returns {@code 0.00} when settled on or before {@code dueDate}; otherwise compounds

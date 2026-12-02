@@ -51,6 +51,9 @@ public class Corte {
     @Column(name = "secuencia", nullable = false)
     private Short secuencia = 1;
 
+    @Column(name = "id_condicion")
+    private UUID condicionId;
+
     /**
      * Default constructor required by JPA.
      */
@@ -226,5 +229,23 @@ public class Corte {
         this.capitalExigible = baseCapital.add(extraCapital).setScale(2, RoundingMode.HALF_UP);
         this.interesCompensatorio = baseInterest.add(extraInterest).setScale(2, RoundingMode.HALF_UP);
         this.totalCorte = this.capitalExigible.add(this.interesCompensatorio).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Returns the credit-condition version in force when the statement was issued.
+     *
+     * @return agreed condition identifier, or {@code null} for legacy rows
+     */
+    public UUID getCondicionId() {
+        return condicionId;
+    }
+
+    /**
+     * Pins the credit-condition version that governs overdue charges of this statement.
+     *
+     * @param condicionId agreed condition identifier
+     */
+    public void setCondicionId(UUID condicionId) {
+        this.condicionId = condicionId;
     }
 }

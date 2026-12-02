@@ -394,7 +394,9 @@ public class CutOffService {
             for (Compra single : eligibleSingles) {
                 int elapsedDays = CommercialCalendar.daysBetween(single.getFechaHora().toLocalDate(), cycleDueDate);
                 BigDecimal interest = financialEngine.calculateSinglePaymentInterest(
-                        single.getTotalCredito(), cond.toCompensatoryInterestRate(), elapsedDays);
+                        single.getTotalCredito(),
+                        cutoffOverdueCalculator.resolveForPurchase(single, cond).toCompensatoryInterestRate(),
+                        elapsedDays);
                 BigDecimal principal = single.getTotalCredito().setScale(2, RoundingMode.HALF_UP);
                 BigDecimal total = principal.add(interest).setScale(2, RoundingMode.HALF_UP);
                 capitalExigible = capitalExigible.add(principal).setScale(2, RoundingMode.HALF_UP);
@@ -420,6 +422,9 @@ public class CutOffService {
             if (openCorteOpt.isPresent()) {
                 Corte existingCorte = openCorteOpt.get();
                 existingCorte.addUnbilledItems(capitalExigible, interesCompensatorio);
+                if (existingCorte.getCondicionId() == null) {
+                    existingCorte.setCondicionId(cond.getIdCondicion());
+                }
                 savedCorte = corteRepository.save(existingCorte);
                 auditAction = "ACTUALIZAR_CORTE";
             } else {
@@ -441,6 +446,7 @@ public class CutOffService {
                         totalCorte,
                         initialStatus,
                         nextSecuencia);
+                corte.setCondicionId(cond.getIdCondicion());
                 savedCorte = corteRepository.save(corte);
                 auditAction = "GENERAR_CORTE";
             }
@@ -560,6 +566,7 @@ public class CutOffService {
             totalPayable = eval.totalDue();
         }
 
+        CondicionCrediticia agreed = cutoffOverdueCalculator.resolveForCutoff(corte, cond);
         return new CutoffDetailResponse(
                 corte.getIdCorte(),
                 storeName,
@@ -570,8 +577,8 @@ public class CutOffService {
                 cond.getMoneda(),
                 corte.getFechaHoraCorte(),
                 corte.getFechaPago(),
-                cond.toCompensatoryInterestRate().toAnnualEffectiveRounded10(),
-                cond.toMoratoryInterestRate().toAnnualEffectiveRounded10(),
+                agreed.toCompensatoryInterestRate().toAnnualEffectiveRounded10(),
+                agreed.toMoratoryInterestRate().toAnnualEffectiveRounded10(),
                 lineItems,
                 lateFeeInterest,
                 totalPayable,
@@ -625,11 +632,12 @@ public class CutOffService {
             if (compra.getModalidad() == PurchaseModality.PAGO_UNICO
                     && compra.getEstado() == PurchaseStatus.REGISTRADA
                     && !billedCompraIds.contains(compra.getIdCompra())) {
+                CondicionCrediticia agreed = cutoffOverdueCalculator.resolveForPurchase(compra, cond);
                 CycleResolution resolution = CommercialCalendar.resolveCycleForPurchase(
                         compra.getFechaHora(),
-                        cond.getDiaCorte(),
-                        cond.getHoraCorte(),
-                        cond.getDiaPago());
+                        agreed.getDiaCorte(),
+                        agreed.getHoraCorte(),
+                        agreed.getDiaPago());
                 if (!resolution.cutOffDateTime().isAfter(now)) {
                     cycleDateSet.add(resolution.cutOffDateTime().toLocalDate());
                 }
@@ -646,8 +654,10 @@ public class CutOffService {
                     && cuota.getFinanciamiento() != null
                     && cuota.getFinanciamiento().getCompra() != null
                     && cuota.getFinanciamiento().getCompra().getEstado() == PurchaseStatus.REGISTRADA) {
-                LocalDate cycleDate = resolveCycleCutoffDateForDueDate(cuota.getFechaVencimiento(), cond);
-                if (!cycleDate.atTime(cond.getHoraCorte()).isAfter(now)) {
+                CondicionCrediticia agreed = cutoffOverdueCalculator.resolveForPurchase(
+                        cuota.getFinanciamiento().getCompra(), cond);
+                LocalDate cycleDate = resolveCycleCutoffDateForDueDate(cuota.getFechaVencimiento(), agreed);
+                if (!cycleDate.atTime(agreed.getHoraCorte()).isAfter(now)) {
                     cycleDateSet.add(cycleDate);
                 }
             }

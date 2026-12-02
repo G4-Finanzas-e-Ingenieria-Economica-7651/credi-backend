@@ -243,9 +243,11 @@ public class ClientBalanceService {
             }
         }
 
+        long cacheGeneration = exposureCache.generation();
         ClientExposureSnapshot snapshot = computeExposureFresh(cliente, activeCondition, today);
         if (!readWriteTx) {
-            exposureCache.put(cliente.getIdCliente(), activeCondition.getIdCondicion(), today, snapshot);
+            exposureCache.put(
+                    cliente.getIdCliente(), activeCondition.getIdCondicion(), today, snapshot, cacheGeneration);
         }
         return snapshot;
     }

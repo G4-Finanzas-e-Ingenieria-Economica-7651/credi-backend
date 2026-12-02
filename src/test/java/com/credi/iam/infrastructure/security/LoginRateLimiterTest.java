@@ -55,6 +55,28 @@ class LoginRateLimiterTest {
             // Assert
             assertThat(limiter).isNotNull();
         }
+
+        /**
+         * Verifies reset clears active lockouts even when the business clock is frozen.
+         */
+        @Test
+        void resetClearsActiveLockoutsUnderFrozenClock() {
+            // Arrange
+            MutableClock clock = mutableClock(Instant.parse("2026-11-10T15:00:00Z"));
+            LoginRateLimiter limiter = new LoginRateLimiter(clock, 5, 15);
+            for (int i = 0; i < 5; i++) {
+                limiter.recordLoginFailure("admin@donjose.pe", "10.0.0.9");
+            }
+            Throwable lockedBefore = catchThrowable(() -> limiter.checkLoginAllowed("admin@donjose.pe", "10.0.0.9"));
+
+            // Act
+            limiter.reset();
+            Throwable afterReset = catchThrowable(() -> limiter.checkLoginAllowed("admin@donjose.pe", "10.0.0.9"));
+
+            // Assert
+            assertThat(lockedBefore).isInstanceOf(TooManyRequestsException.class);
+            assertThat(afterReset).isNull();
+        }
     }
 
     /**

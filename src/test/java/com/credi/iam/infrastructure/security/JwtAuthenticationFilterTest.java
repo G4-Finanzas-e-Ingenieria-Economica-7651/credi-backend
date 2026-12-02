@@ -2,9 +2,11 @@ package com.credi.iam.infrastructure.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -68,6 +70,26 @@ class JwtAuthenticationFilterTest {
      */
     @Nested
     class GoodPathTests {
+
+        /**
+         * Verifies presenter endpoints bypass JWT resolution so a stale or restricted session never blocks them.
+         */
+        @Test
+        void doFilterSkipsDemoEndpoints() throws ServletException, IOException {
+            // Arrange
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/demo/reset");
+            request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer token-de-sesion");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            FilterChain chain = mock(FilterChain.class);
+
+            // Act
+            filter.doFilter(request, response, chain);
+
+            // Assert
+            verify(chain).doFilter(request, response);
+            verify(jwtTokenService, never()).parsePrincipal(anyString());
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
 
         /**
          * Verifies valid bearer token binds TenantContext and SecurityContext for active user and store,

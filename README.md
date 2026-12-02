@@ -4,14 +4,14 @@ API REST multi-tenant de credito vecinal para bodegas de barrio en Peru (SI642 F
 
 ## Tecnologías
 - Java 21, Spring Boot 3.5.7 (Spring Web, Spring Data JPA, Spring Security + JWT jjwt 0.12.6, Bean Validation)
-- PostgreSQL 16 + Flyway (`V1` a `V5`), documentación OpenAPI con springdoc (Swagger UI)
+- PostgreSQL 16 + Flyway (`V1` a `V8`), documentación OpenAPI con springdoc (Swagger UI)
 - JUnit 5, JaCoCo y Checkstyle
 - Docker (Eclipse Temurin 21 Alpine)
 - Reglas: RBAC, tope BCRP, imputación legal (Arts. 1221 y 1257 C.C.), motor financiero determinista base 360/30 (`Clock` inyectable)
 
 ## Pruebas y calidad local
 ```powershell
-.\mvnw.cmd clean test jacoco:report checkstyle:check   # 345 pruebas
+.\mvnw.cmd clean test jacoco:report checkstyle:check   # 382 pruebas
 ```
 
 ## Despliegue en la nube (Render)
@@ -43,3 +43,12 @@ Variables principales de entorno:
 - `JWT_SECRET` (clave HS256 generada automaticamente en Render)
 - `CORS_ALLOWED_ORIGINS` (URL del frontend desplegado)
 - `CREDI_CLOCK_FIXED_INSTANT` (opcional para demo determinista; vacio en produccion real)
+- `CREDI_DEMO_ENABLED` y `CREDI_DEMO_KEY` (opcionales, modo presentador; ver abajo)
+
+## Modo presentador (reinicio de la base para demos)
+Con `CREDI_DEMO_ENABLED=true` y una `CREDI_DEMO_KEY` de al menos 12 caracteres se habilita `/api/demo/**` (oculto en Swagger; cada llamada exige el header `X-Demo-Key`). Sin esas variables responde 404. Los intentos con clave incorrecta se limitan por IP (10 por minuto). La exportación completa `GET /api/demo/snapshot` solo existe con `CREDI_DEMO_SNAPSHOT_ENABLED=true` (para regenerar `baseline-seed.json` en local).
+- `POST /api/demo/reset`: restaura los datos semilla (`src/main/resources/demo/baseline-seed.json`).
+- `PUT /api/demo/checkpoints/{nombre}?step=N` y `POST /api/demo/checkpoints/{nombre}/restore`: guardan y restauran puntos intermedios (la consola `/demo` del frontend los usa por paso).
+- `GET /api/demo/status` y `GET /api/demo/snapshot`.
+
+La restauración ocurre en una sola transacción (TRUNCATE + reinserción en orden de llaves foráneas + secuencias) y limpia la caché de exposición. Desde la terminal: `.\scripts\demo-reset.ps1` (semilla) o `.\scripts\demo-reset.ps1 -Paso 7`. Si cambia el esquema, regenera el baseline con `GET /api/demo/snapshot` sobre una base recién migrada.

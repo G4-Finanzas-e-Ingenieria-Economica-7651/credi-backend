@@ -137,6 +137,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/recover-request").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/rate-caps/active").permitAll()
                         .requestMatchers("/api/public/**").permitAll()
+                        .requestMatchers("/api/demo/**").permitAll()
                         .requestMatchers("/api/account/**").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN_SISTEMA")
                         .requestMatchers(HttpMethod.GET, "/api/store/products/stock-images")

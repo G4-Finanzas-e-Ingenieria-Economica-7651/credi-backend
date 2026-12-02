@@ -158,6 +158,14 @@ public class LoginRateLimiter {
     }
 
     /**
+     * Clears every login lockout and public lookup window (used after a demo data restore).
+     */
+    public void reset() {
+        loginBuckets.clear();
+        publicBuckets.clear();
+    }
+
+    /**
      * Extracts the originating client IP from proxy headers or the servlet remote address.
      *
      * @param request current HTTP request

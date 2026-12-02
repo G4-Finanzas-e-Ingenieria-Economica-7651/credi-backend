@@ -45,6 +45,10 @@ credi:
     public-lookup-window-seconds: ${PUBLIC_LOOKUP_WINDOW_SECONDS:60}
   purchase:
     offline-sync-max-hours: ${OFFLINE_SYNC_MAX_HOURS:72}
+  demo:
+    enabled: ${CREDI_DEMO_ENABLED:false}
+    key: ${CREDI_DEMO_KEY:}
+    snapshot-enabled: ${CREDI_DEMO_SNAPSHOT_ENABLED:false}
 
 springdoc:
   api-docs:

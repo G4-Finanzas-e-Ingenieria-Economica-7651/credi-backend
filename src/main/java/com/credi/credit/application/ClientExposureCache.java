@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -19,6 +20,7 @@ public class ClientExposureCache {
     private static final int MAX_CACHE_ENTRIES = 10_000;
 
     private final Map<CacheKey, ClientBalanceService.ClientExposureSnapshot> entries = new ConcurrentHashMap<>();
+    private final AtomicLong generation = new AtomicLong();
 
     /**
      * Constructs an empty customer exposure cache.
@@ -67,6 +69,41 @@ public class ClientExposureCache {
     }
 
     /**
+     * Returns the cache generation, which changes every time the whole cache is cleared.
+     *
+     * @return current generation counter
+     */
+    public long generation() {
+        return generation.get();
+    }
+
+    /**
+     * Stores a snapshot only if the cache was not cleared since {@code expectedGeneration} was read,
+     * so a computation that started before a full data restore never repopulates stale values.
+     *
+     * @param clientId customer UUID
+     * @param conditionId active credit condition UUID
+     * @param evaluationDate Lima evaluation date
+     * @param snapshot computed exposure snapshot
+     * @param expectedGeneration generation read before computing the snapshot
+     */
+    public void put(
+            UUID clientId,
+            UUID conditionId,
+            LocalDate evaluationDate,
+            ClientBalanceService.ClientExposureSnapshot snapshot,
+            long expectedGeneration) {
+        if (generation.get() != expectedGeneration) {
+            return;
+        }
+        put(clientId, conditionId, evaluationDate, snapshot);
+        if (generation.get() != expectedGeneration && clientId != null && conditionId != null
+                && evaluationDate != null) {
+            entries.remove(new CacheKey(clientId, conditionId, evaluationDate), snapshot);
+        }
+    }
+
+    /**
      * Evicts all cached snapshots for a customer immediately and, when inside an active
      * Spring transaction, again after commit so concurrent readers never observe stale data.
      *
@@ -91,6 +128,7 @@ public class ClientExposureCache {
      * Clears all cached exposure snapshots.
      */
     public void clear() {
+        generation.incrementAndGet();
         entries.clear();
     }
 

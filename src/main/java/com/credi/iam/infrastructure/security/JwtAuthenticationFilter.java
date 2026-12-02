@@ -90,6 +90,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this(jwtTokenService, usuarioRepository, tiendaRepository, null, null);
     }
 
+    /**
+     * Skips JWT resolution for the presenter (demo) endpoints, which authenticate with their own key
+     * and must keep working during a restore or for users with a pending password change.
+     *
+     * @param request current HTTP request
+     * @return {@code true} for {@code /api/demo/**}
+     */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith("/api/demo/");
+    }
+
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,

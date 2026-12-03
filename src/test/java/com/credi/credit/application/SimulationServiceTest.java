@@ -162,6 +162,7 @@ class SimulationServiceTest {
             assertThat(response.capitalizedPrincipal()).isEqualByComparingTo("120.00");
             assertThat(response.totalPayable()).isEqualByComparingTo("123.44");
             assertThat(response.totalInterest()).isEqualByComparingTo("3.44");
+            assertThat(response.formulaSummary()).startsWith("P = 120.00 (sin gracia) · TEM = ");
             assertThat(response.schedule()).hasSize(3);
             assertThat(response.schedule().get(0).period()).isEqualTo(1);
             assertThat(response.schedule().get(0).isGrace()).isFalse();

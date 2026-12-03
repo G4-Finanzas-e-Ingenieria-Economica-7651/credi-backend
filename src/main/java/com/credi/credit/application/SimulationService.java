@@ -167,8 +167,11 @@ public class SimulationService {
                 plan.initialPrincipal(), purchaseDateTime.toLocalDate(), plan.schedule());
         var displayRates = new InstallmentSimulationResponse.DisplayRates(
                 percentage(compRate.toAnnualEffective()), percentage(compRate.toMonthlyEffective()), percentage(tcea));
-        String formulaSummary = "P' = " + plan.initialPrincipal() + " * (1 + TED)^" + plan.graceDays()
-                + " = " + plan.capitalizedPrincipal() + " · TEM = " + displayRates.tem() + "% · R = "
+        String principalFormula = effectiveApplyGrace
+                ? "P' = " + plan.initialPrincipal() + " * (1 + TED)^" + plan.graceDays()
+                        + " = " + plan.capitalizedPrincipal()
+                : "P = " + plan.initialPrincipal() + " (sin gracia)";
+        String formulaSummary = principalFormula + " · TEM = " + displayRates.tem() + " % · R = "
                 + plan.constantInstallment();
 
         return new InstallmentSimulationResponse(

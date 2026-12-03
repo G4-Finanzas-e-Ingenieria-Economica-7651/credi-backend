@@ -4,7 +4,7 @@ import com.credi.store.domain.model.ProductStatus;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * Request payload to toggle a catalog product between {@code ACTIVO} and {@code BAJA}.
+ * Request payload to update a catalog product status ({@code ACTIVO}, {@code AGOTADO}, or {@code BAJA}).
  *
  * @param status target product status
  */

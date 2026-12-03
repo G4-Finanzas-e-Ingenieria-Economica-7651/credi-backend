@@ -5,5 +5,6 @@ package com.credi.store.domain.model;
  */
 public enum ProductStatus {
     ACTIVO,
+    AGOTADO,
     BAJA
 }

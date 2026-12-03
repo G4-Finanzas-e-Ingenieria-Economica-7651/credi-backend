@@ -728,8 +728,44 @@ class PurchaseServiceTest {
             // Assert
             assertThat(inactiveThrown).isInstanceOf(BusinessRuleViolationException.class);
             assertThat(badHorizonThrown).isInstanceOf(BusinessRuleViolationException.class);
-            assertThat(bajaProdThrown).isInstanceOf(BusinessRuleViolationException.class);
+            assertThat(bajaProdThrown)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "PRODUCT_INACTIVE");
             assertThat(noSingleThrown).isInstanceOf(BusinessRuleViolationException.class);
+        }
+
+        /**
+         * Verifies purchasing an AGOTADO item throws PRODUCT_OUT_OF_STOCK with the exact Spanish message.
+         */
+        @Test
+        void createPurchaseRejectsAgotadoProductWithOutOfStockCode() {
+            // Arrange
+            UUID activeClientId = UUID.randomUUID();
+            UUID agotadoProdId = UUID.randomUUID();
+            Cliente activeClient = buildClient(
+                    activeClientId, STORE_A, "CLI-001", "12345678", ClientStatus.ACTIVO);
+            CondicionCrediticia cond = buildCondition(activeClient, new BigDecimal("500.00"));
+            ProductoServicio agotadoProd = buildProduct(
+                    STORE_A, "BEB-003", "Nectar de durazno 1 L", new BigDecimal("4.90"),
+                    true, true, ProductStatus.AGOTADO);
+            ReflectionTestUtils.setField(agotadoProd, "idProducto", agotadoProdId);
+
+            when(clienteRepository.findByIdForUpdate(activeClientId)).thenReturn(Optional.of(activeClient));
+            when(clientBalanceService.requireActiveCondition(activeClientId)).thenReturn(cond);
+            when(clientBalanceService.computeExposure(activeClient, cond))
+                    .thenReturn(exposure(ClientHealthStatus.AL_DIA, 0, BigDecimal.ZERO, new BigDecimal("500.00")));
+            when(productoRepository.findById(agotadoProdId)).thenReturn(Optional.of(agotadoProd));
+
+            // Act
+            Throwable thrown = catchThrowable(() -> service.createPurchase(new CreatePurchaseRequest(
+                    activeClientId, PurchaseModality.PAGO_UNICO, 1, null,
+                    List.of(new PurchaseCartItemRequest(agotadoProdId, BigDecimal.ONE)))));
+
+            // Assert
+            assertThat(thrown)
+                    .isInstanceOf(BusinessRuleViolationException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", "PRODUCT_OUT_OF_STOCK")
+                    .hasMessage("El producto esta agotado y no puede venderse a credito.");
         }
 
         /**

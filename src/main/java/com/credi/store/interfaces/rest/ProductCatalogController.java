@@ -6,6 +6,7 @@ import com.credi.store.application.dto.ProductItemResponse;
 import com.credi.store.application.dto.SaveProductRequest;
 import com.credi.store.application.dto.StockImageSuggestionResponse;
 import com.credi.store.application.dto.UpdateProductStatusRequest;
+import com.credi.store.domain.model.ProductStatus;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Objects;
@@ -71,7 +72,8 @@ public class ProductCatalogController {
      * @param search optional search query parameter
      * @param q optional alias search parameter
      * @param category optional category filter
-     * @param includeInactive whether deactivated ({@code BAJA}) products are included
+     * @param includeInactive whether deactivated ({@code BAJA}) products are included when {@code status} is omitted
+     * @param status optional exact {@link ProductStatus} filter ({@code ACTIVO}, {@code AGOTADO}, or {@code BAJA})
      * @return HTTP 200 list of store products
      */
     @GetMapping
@@ -79,9 +81,13 @@ public class ProductCatalogController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String category,
-            @RequestParam(defaultValue = "false") boolean includeInactive) {
+            @RequestParam(defaultValue = "false") boolean includeInactive,
+            @RequestParam(required = false) ProductStatus status) {
         String effectiveSearch = search != null ? search : q;
-        return ResponseEntity.ok(productCatalogService.listProducts(effectiveSearch, category, includeInactive));
+        List<ProductItemResponse> products = status == null
+                ? productCatalogService.listProducts(effectiveSearch, category, includeInactive)
+                : productCatalogService.listProducts(effectiveSearch, category, includeInactive, status);
+        return ResponseEntity.ok(products);
     }
 
     /**
@@ -110,7 +116,7 @@ public class ProductCatalogController {
     }
 
     /**
-     * Toggles a catalog product's logical status between {@code ACTIVO} and {@code BAJA}.
+     * Updates a catalog product's logical status across {@code ACTIVO}, {@code AGOTADO}, and {@code BAJA}.
      *
      * @param id product UUID
      * @param request target product status payload

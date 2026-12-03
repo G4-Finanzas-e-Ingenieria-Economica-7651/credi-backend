@@ -46,7 +46,7 @@ class DemoBaselineExpoTest {
     class GoodPathTests {
 
         /**
-         * Verifies the expo data keeps the seed tables and sequences, so REC-9106 is still the next ticket.
+         * Verifies the expo data keeps the seed tables and sets compra_ticket_seq to 9106 for Paso 5.
          */
         @Test
         void keepsTablesAndSequences() throws IOException {
@@ -60,8 +60,10 @@ class DemoBaselineExpoTest {
 
             // Assert
             assertThat(expoTables).containsExactlyInAnyOrderElementsOf(seedTables);
-            assertThat(expo.get("sequences")).isEqualTo(seed.get("sequences"));
+            assertThat(expo.at("/sequences/pago_folio_seq")).isEqualTo(seed.at("/sequences/pago_folio_seq"));
+            assertThat(expo.at("/sequences/rol_id_rol_seq")).isEqualTo(seed.at("/sequences/rol_id_rol_seq"));
             assertThat(expo.at("/sequences/compra_ticket_seq/last_value").asInt()).isEqualTo(9106);
+            assertThat(expo.at("/sequences/compra_ticket_seq/is_called").asBoolean()).isFalse();
         }
 
         /**
@@ -93,7 +95,7 @@ class DemoBaselineExpoTest {
         }
 
         /**
-         * Verifies CLI-005 has a closed 02/12 cycle with two purchases and no generated cut-off yet.
+         * Verifies CLI-005 has a closed 01/12 cycle paying 11/12 with two purchases and no generated cut-off yet.
          */
         @Test
         void addsLiveCutoffClient() throws IOException {
@@ -122,8 +124,8 @@ class DemoBaselineExpoTest {
 
             // Assert
             assertThat(condition).isNotNull();
-            assertThat(condition.get("dia_corte").asInt()).isEqualTo(2);
-            assertThat(condition.get("dia_pago").asInt()).isEqualTo(12);
+            assertThat(condition.get("dia_corte").asInt()).isEqualTo(1);
+            assertThat(condition.get("dia_pago").asInt()).isEqualTo(11);
             assertThat(purchases).extracting(row -> row.get("codigo_ticket").asText())
                     .containsExactlyInAnyOrder("REC-9052", "REC-9098");
             assertThat(purchases).allSatisfy(row ->
@@ -131,6 +133,32 @@ class DemoBaselineExpoTest {
             assertThat(purchases.stream().mapToDouble(row -> row.get("total_credito").asDouble()).sum())
                     .isEqualTo(127.10, offset(0.001));
             assertThat(cutoffs).isEmpty();
+        }
+
+        /**
+         * Verifies BEB-003 is marked AGOTADO and CLI-006 (USD) and CLI-007 (PEN) are seeded cleanly.
+         */
+        @Test
+        void marksBeb003AgotadoAndIncludesUsdAndPenClients() throws IOException {
+            // Act
+            JsonNode expo = load(DemoCheckpointService.EXPO_BASELINE_RESOURCE).get("tables");
+            Map<String, JsonNode> products = byKey(expo.get("producto_servicio"), "codigo");
+            Map<String, JsonNode> clients = byKey(expo.get("cliente"), "codigo_cliente");
+            Map<String, JsonNode> conditionsByClient = byKey(expo.get("condicion_crediticia"), "id_cliente");
+
+            // Assert
+            assertThat(products.get("BEB-003").get("estado").asText()).isEqualTo("AGOTADO");
+            assertThat(clients).hasSize(7);
+            assertThat(clients.keySet()).containsExactlyInAnyOrder(
+                    "CLI-001", "CLI-002", "CLI-003", "CLI-004", "CLI-005", "CLI-006", "CLI-007");
+            JsonNode cli006 = clients.get("CLI-006");
+            JsonNode cli007 = clients.get("CLI-007");
+            assertThat(cli006.get("numero_documento").asText()).matches("^\\d{8}$");
+            assertThat(cli007.get("numero_documento").asText()).matches("^\\d{8}$");
+            assertThat(conditionsByClient.get(cli006.get("id_cliente").asText()).get("moneda").asText())
+                    .isEqualTo("USD");
+            assertThat(conditionsByClient.get(cli007.get("id_cliente").asText()).get("moneda").asText())
+                    .isEqualTo("PEN");
         }
 
         /**

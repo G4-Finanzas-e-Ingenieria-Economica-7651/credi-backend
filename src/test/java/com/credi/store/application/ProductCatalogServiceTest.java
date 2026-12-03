@@ -119,13 +119,19 @@ class ProductCatalogServiceTest {
 
             // Act
             ProductItemResponse updated = productCatalogService.updateProduct(productId, updateReq);
+            ProductItemResponse outOfStock = productCatalogService.updateProductStatus(
+                    productId, ProductStatus.AGOTADO);
             ProductItemResponse deactivated = productCatalogService.updateProductStatus(productId, ProductStatus.BAJA);
+            ProductItemResponse reactivated = productCatalogService.updateProductStatus(
+                    productId, ProductStatus.ACTIVO);
 
             // Assert
             assertThat(updated.code()).isEqualTo("ABA-002");
             assertThat(updated.creditPrice()).isEqualByComparingTo("25.00");
             assertThat(updated.allowsInstallments()).isFalse();
+            assertThat(outOfStock.status()).isEqualTo(ProductStatus.AGOTADO);
             assertThat(deactivated.status()).isEqualTo(ProductStatus.BAJA);
+            assertThat(reactivated.status()).isEqualTo(ProductStatus.ACTIVO);
         }
 
         /**
@@ -458,7 +464,7 @@ class ProductCatalogServiceTest {
     class NeutralPathTests {
 
         /**
-         * Verifies filtering by search, category, and includeInactive returns exact subsets.
+         * Verifies filtering by search, category, includeInactive, and exact status returns exact subsets.
          */
         @Test
         void listProductsFiltersBySearchCategoryAndInactiveToggle() {
@@ -466,20 +472,29 @@ class ProductCatalogServiceTest {
             ProductoServicio active = new ProductoServicio(
                     STORE_A, "ABA-001", "Arroz", "Costeno", "Norte", "Abarrotes", "KG",
                     null, new BigDecimal("5.00"), new BigDecimal("5.50"), true, false, ProductStatus.ACTIVO);
+            ProductoServicio outOfStock = new ProductoServicio(
+                    STORE_A, "BEB-003", "Nectar de durazno", "Frugos", "Lima", "Bebidas", "Litro",
+                    null, new BigDecimal("4.60"), new BigDecimal("4.90"), true, true, ProductStatus.AGOTADO);
             ProductoServicio inactive = new ProductoServicio(
                     STORE_A, "BEB-002", "Fideo", null, null, "Bebidas", "KG",
                     null, new BigDecimal("4.00"), new BigDecimal("4.50"), true, false, ProductStatus.BAJA);
-            when(productoRepository.findByStoreIdOrderByCodigoAsc(STORE_A)).thenReturn(List.of(active, inactive));
+            when(productoRepository.findByStoreIdOrderByCodigoAsc(STORE_A))
+                    .thenReturn(List.of(active, outOfStock, inactive));
 
             // Act
             List<ProductItemResponse> defaultList = productCatalogService.listProducts(null, "Todos", false);
             List<ProductItemResponse> allList = productCatalogService.listProducts("norte", "Abarrotes", true);
+            List<ProductItemResponse> agotadoOnly = productCatalogService.listProducts(
+                    null, null, false, ProductStatus.AGOTADO);
+            List<ProductItemResponse> bajaOnly = productCatalogService.listProducts(
+                    null, null, false, ProductStatus.BAJA);
 
             // Assert
-            assertThat(defaultList).hasSize(1);
-            assertThat(defaultList.get(0).code()).isEqualTo("ABA-001");
+            assertThat(defaultList).extracting(ProductItemResponse::code).containsExactly("ABA-001", "BEB-003");
             assertThat(allList).hasSize(1);
             assertThat(allList.get(0).brand()).isEqualTo("Costeno");
+            assertThat(agotadoOnly).extracting(ProductItemResponse::code).containsExactly("BEB-003");
+            assertThat(bajaOnly).extracting(ProductItemResponse::code).containsExactly("BEB-002");
         }
 
         /**

@@ -159,6 +159,32 @@ class PurchaseControllerTest {
             creditRes.andExpect(status().isUnprocessableEntity())
                     .andExpect(jsonPath("$.code").value("INSUFFICIENT_CREDIT_LINE"));
         }
+
+        /**
+         * Verifies out-of-stock (AGOTADO) purchase rejection returns HTTP 409 Conflict.
+         *
+         * @throws Exception if MockMvc invocation fails
+         */
+        @Test
+        void rejectsOutOfStockProductWithConflict409() throws Exception {
+            // Arrange
+            CreatePurchaseRequest req = new CreatePurchaseRequest(
+                    UUID.randomUUID(), PurchaseModality.PAGO_UNICO, 1, null,
+                    List.of(new PurchaseCartItemRequest(UUID.randomUUID(), BigDecimal.ONE)));
+            when(purchaseService.createPurchase(any())).thenThrow(
+                    new BusinessRuleViolationException(
+                            "PRODUCT_OUT_OF_STOCK",
+                            "El producto esta agotado y no puede venderse a credito."));
+
+            // Act & Assert
+            mockMvc.perform(post("/api/store/purchases")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(req)))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PRODUCT_OUT_OF_STOCK"))
+                    .andExpect(jsonPath("$.message")
+                            .value("El producto esta agotado y no puede venderse a credito."));
+        }
     }
 
     /**

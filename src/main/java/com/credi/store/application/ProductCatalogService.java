@@ -59,11 +59,29 @@ public class ProductCatalogService {
      *
      * @param search optional search term matching code, description, brand, or supplier
      * @param category optional category filter
-     * @param includeInactive whether {@code BAJA} items are included
+     * @param includeInactive whether {@code BAJA} items are included when {@code status} is omitted
      * @return filtered store product DTOs ordered by code
      */
     @Transactional(readOnly = true)
     public List<ProductItemResponse> listProducts(String search, String category, boolean includeInactive) {
+        return listProducts(search, category, includeInactive, null);
+    }
+
+    /**
+     * Lists catalog products belonging to the authenticated store tenant with optional status filter.
+     *
+     * @param search optional search term matching code, description, brand, or supplier
+     * @param category optional category filter
+     * @param includeInactive whether {@code BAJA} items are included when {@code status} is {@code null}
+     * @param status optional exact {@link ProductStatus} filter ({@code ACTIVO}, {@code AGOTADO}, or {@code BAJA})
+     * @return filtered store product DTOs ordered by code
+     */
+    @Transactional(readOnly = true)
+    public List<ProductItemResponse> listProducts(
+            String search,
+            String category,
+            boolean includeInactive,
+            ProductStatus status) {
         UUID storeId = TenantContext.requireStoreId(null);
         String normalizedSearch = search != null && !search.isBlank()
                 ? normalizeText(search)
@@ -73,7 +91,7 @@ public class ProductCatalogService {
                 : null;
 
         return productoRepository.findByStoreIdOrderByCodigoAsc(storeId).stream()
-                .filter(p -> includeInactive || p.getEstado() == ProductStatus.ACTIVO)
+                .filter(p -> matchesStatusFilter(p, includeInactive, status))
                 .filter(p -> normalizedCat == null || normalizeText(p.getCategoria()).equals(normalizedCat))
                 .filter(p -> normalizedSearch == null
                         || normalizeText(p.getCodigo()).contains(normalizedSearch)
@@ -84,6 +102,16 @@ public class ProductCatalogService {
                         && normalizeText(p.getProveedor()).contains(normalizedSearch)))
                 .map(this::toDto)
                 .toList();
+    }
+
+    private boolean matchesStatusFilter(
+            ProductoServicio product,
+            boolean includeInactive,
+            ProductStatus status) {
+        if (status != null) {
+            return product.getEstado() == status;
+        }
+        return includeInactive || product.getEstado() != ProductStatus.BAJA;
     }
 
     /**
@@ -207,7 +235,7 @@ public class ProductCatalogService {
     }
 
     /**
-     * Toggles a catalog product's availability status between {@code ACTIVO} and {@code BAJA}.
+     * Updates a catalog product's availability status across {@code ACTIVO}, {@code AGOTADO}, and {@code BAJA}.
      *
      * @param productId product UUID
      * @param status target availability status
@@ -216,6 +244,7 @@ public class ProductCatalogService {
      */
     @Transactional
     public ProductItemResponse updateProductStatus(UUID productId, ProductStatus status) {
+        Objects.requireNonNull(status, "ProductStatus must not be null.");
         ProductoServicio product = loadOwnedProduct(productId);
         product.setEstado(status);
         ProductoServicio saved = productoRepository.save(product);

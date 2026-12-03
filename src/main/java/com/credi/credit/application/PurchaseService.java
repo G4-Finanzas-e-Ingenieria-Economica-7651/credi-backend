@@ -262,6 +262,11 @@ public class PurchaseService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Producto no encontrado: " + item.productId()));
             TenantContext.requireStoreOwnership(product.getStoreId());
+            if (product.getEstado() == ProductStatus.AGOTADO) {
+                throw new BusinessRuleViolationException(
+                        "PRODUCT_OUT_OF_STOCK",
+                        "El producto esta agotado y no puede venderse a credito.");
+            }
             if (product.getEstado() != ProductStatus.ACTIVO) {
                 throw new BusinessRuleViolationException(
                         "PRODUCT_INACTIVE",

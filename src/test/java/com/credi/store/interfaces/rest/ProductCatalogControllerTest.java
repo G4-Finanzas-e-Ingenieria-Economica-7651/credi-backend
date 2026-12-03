@@ -111,8 +111,11 @@ class ProductCatalogControllerTest {
                             "arroz-superior", "Arroz superior 5 kg", "Abarrotes",
                             "/assets/products/arroz-superior.jpg", "https://commons.wikimedia.org")));
             when(productCatalogService.listProducts("arroz", "Abarrotes", true)).thenReturn(List.of(item));
+            when(productCatalogService.listProducts(null, null, false, ProductStatus.AGOTADO))
+                    .thenReturn(List.of(item));
             when(productCatalogService.createProduct(any())).thenReturn(item);
             when(productCatalogService.updateProduct(eq(prodId), any())).thenReturn(item);
+            when(productCatalogService.updateProductStatus(prodId, ProductStatus.AGOTADO)).thenReturn(item);
             when(productCatalogService.updateProductStatus(prodId, ProductStatus.BAJA)).thenReturn(item);
             when(productCatalogService.uploadProductImage(eq(prodId), any())).thenReturn(item);
 
@@ -122,12 +125,17 @@ class ProductCatalogControllerTest {
                     .param("search", "arroz")
                     .param("category", "Abarrotes")
                     .param("includeInactive", "true"));
+            var agotadoListRes = mockMvc.perform(get("/api/store/products")
+                    .param("status", "AGOTADO"));
             var createRes = mockMvc.perform(post("/api/store/products")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(saveReq)));
             var updateRes = mockMvc.perform(put("/api/store/products/" + prodId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(saveReq)));
+            var agotadoStatusRes = mockMvc.perform(patch("/api/store/products/" + prodId + "/status")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(new UpdateProductStatusRequest(ProductStatus.AGOTADO))));
             var statusRes = mockMvc.perform(patch("/api/store/products/" + prodId + "/status")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(new UpdateProductStatusRequest(ProductStatus.BAJA))));
@@ -136,9 +144,11 @@ class ProductCatalogControllerTest {
             // Assert
             stockRes.andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value("arroz-superior"));
             listRes.andExpect(status().isOk()).andExpect(jsonPath("$[0].code").value("ABA-001"));
+            agotadoListRes.andExpect(status().isOk()).andExpect(jsonPath("$[0].code").value("ABA-001"));
             createRes.andExpect(status().isCreated())
                     .andExpect(jsonPath("$.imageUrl").value("/assets/products/arroz-superior.jpg"));
             updateRes.andExpect(status().isOk()).andExpect(jsonPath("$.code").value("ABA-001"));
+            agotadoStatusRes.andExpect(status().isOk());
             statusRes.andExpect(status().isOk());
             uploadRes.andExpect(status().isOk());
         }

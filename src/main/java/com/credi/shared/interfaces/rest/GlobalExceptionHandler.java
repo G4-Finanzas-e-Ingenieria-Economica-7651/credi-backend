@@ -135,17 +135,21 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Maps financial and legal business rule violations to HTTP 422 Unprocessable Entity.
+     * Maps financial and legal business rule violations to HTTP 422 Unprocessable Entity,
+     * or HTTP 409 Conflict when an item is out of stock ({@code PRODUCT_OUT_OF_STOCK}).
      *
      * @param ex thrown business rule violation
      * @param request current HTTP request
-     * @return structured 422 error response
+     * @return structured 422 or 409 error response
      */
     @ExceptionHandler(BusinessRuleViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleBusinessRule(
             BusinessRuleViolationException ex,
             HttpServletRequest request) {
-        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getErrorCode(), ex.getMessage(), request);
+        HttpStatus status = "PRODUCT_OUT_OF_STOCK".equals(ex.getErrorCode())
+                ? HttpStatus.CONFLICT
+                : HttpStatus.UNPROCESSABLE_ENTITY;
+        return build(status, ex.getErrorCode(), ex.getMessage(), request);
     }
 
     /**

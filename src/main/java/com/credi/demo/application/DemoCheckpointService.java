@@ -93,7 +93,7 @@ public class DemoCheckpointService {
             Clock clock,
             @Value("${credi.demo.baseline:seed}") String baseline) {
         this(jdbc, transactionManager, clientExposureCache, loginRateLimiter, clock,
-                classpathBaselineLoader(resolveBaselineResource(baseline)));
+                baselineLoader(baseline, clock));
     }
 
     /**
@@ -403,6 +403,18 @@ public class DemoCheckpointService {
             case "expo" -> EXPO_BASELINE_RESOURCE;
             default -> throw new IllegalArgumentException("Unknown credi.demo.baseline: " + baseline);
         };
+    }
+
+    private static Supplier<String> baselineLoader(String baseline, Clock clock) {
+        Supplier<String> rawLoader = classpathBaselineLoader(resolveBaselineResource(baseline));
+        if (isExpoBaseline(baseline)) {
+            return () -> ExpoBaselineRebaser.rebase(rawLoader.get(), clock);
+        }
+        return rawLoader;
+    }
+
+    static boolean isExpoBaseline(String baseline) {
+        return baseline != null && "expo".equals(baseline.trim().toLowerCase(Locale.ROOT));
     }
 
     private static Supplier<String> classpathBaselineLoader(String resource) {

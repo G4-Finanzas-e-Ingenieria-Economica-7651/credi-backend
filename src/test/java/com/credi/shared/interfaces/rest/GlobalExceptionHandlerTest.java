@@ -93,23 +93,29 @@ class GlobalExceptionHandlerTest {
         }
 
         /**
-         * Verifies BusinessRuleViolationException (422) and generic DomainException (400).
+         * Verifies BusinessRuleViolationException (422), PRODUCT_OUT_OF_STOCK (409),
+         * and generic DomainException (400).
          */
         @Test
         void mapsBusinessRuleAndDomainExceptionsCorrectly() {
             // Arrange
             BusinessRuleViolationException bizEx =
                     new BusinessRuleViolationException("INVALID_IMAGE_URL", "URL invalida");
+            BusinessRuleViolationException outOfStockEx = new BusinessRuleViolationException(
+                    "PRODUCT_OUT_OF_STOCK", "El producto esta agotado y no puede venderse a credito.");
             DomainException domainEx = new DomainException("GENERIC_DOMAIN", "Error de dominio") {
             };
 
             // Act
             ResponseEntity<ApiErrorResponse> r422 = handler.handleBusinessRule(bizEx, request);
+            ResponseEntity<ApiErrorResponse> r409 = handler.handleBusinessRule(outOfStockEx, request);
             ResponseEntity<ApiErrorResponse> r400 = handler.handleDomain(domainEx, request);
 
             // Assert
             assertThat(r422.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
             assertThat(r422.getBody().code()).isEqualTo("INVALID_IMAGE_URL");
+            assertThat(r409.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(r409.getBody().code()).isEqualTo("PRODUCT_OUT_OF_STOCK");
             assertThat(r400.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
             assertThat(r400.getBody().code()).isEqualTo("GENERIC_DOMAIN");
             assertThat(r400.getBody().timestamp()).isEqualTo(FIXED_NOW);

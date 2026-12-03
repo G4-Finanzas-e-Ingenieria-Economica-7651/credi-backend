@@ -56,6 +56,8 @@ class StoreDomainModelsTest {
             product.setPrecioCredito(new BigDecimal("25.00"));
             product.setPermitePagoUnico(false);
             product.setPermiteCuotas(true);
+            product.setEstado(ProductStatus.AGOTADO);
+            assertThat(product.getEstado()).isEqualTo(ProductStatus.AGOTADO);
             product.setEstado(ProductStatus.BAJA);
             cap.setVigenteHasta(LocalDate.of(2026, 10, 31));
 

@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 public class FinancialEngine {
 
     private static final MathContext MC = MathContext.DECIMAL128;
+    private static final BigDecimal HALF = new BigDecimal("0.5");
     private static final BigDecimal ZERO_MONEY = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
     /**
@@ -212,14 +213,14 @@ public class FinancialEngine {
             capitalizedPrincipal = initialPrincipal;
             anchorDate = purchaseDateTime.toLocalDate();
         }
-        LocalDate firstDueDate = anchorDate.plusMonths(1);
+        int dueDay = applyGracePeriod ? diaPago : anchorDate.getDayOfMonth();
 
         BigDecimal tem = compensatoryRate.toMonthlyEffective();
         BigDecimal temPersisted = tem.setScale(10, RoundingMode.HALF_UP);
 
         BigDecimal constantInstallment = computeConstantInstallment(capitalizedPrincipal, tem, installments);
         List<InstallmentScheduleRow> rows = buildScheduleRows(
-                capitalizedPrincipal, tem, constantInstallment, anchorDate, installments);
+                capitalizedPrincipal, tem, constantInstallment, anchorDate, dueDay, installments);
 
         BigDecimal scheduleInterest = rows.stream()
                 .map(InstallmentScheduleRow::interest)
@@ -237,7 +238,7 @@ public class FinancialEngine {
                 temPersisted,
                 cycle.cutOffDateTime(),
                 cyclePaymentDate,
-                firstDueDate,
+                rows.getFirst().dueDate(),
                 installments,
                 constantInstallment,
                 totalInterest,
@@ -260,69 +261,59 @@ public class FinancialEngine {
             BigDecimal initialPrincipal,
             LocalDate originDate,
             List<InstallmentScheduleRow> rows) {
-        Objects.requireNonNull(originDate, "Origin date must not be null.");
-        BigDecimal zero = BigDecimal.ZERO.setScale(10, RoundingMode.HALF_UP);
-        if (initialPrincipal == null || initialPrincipal.signum() <= 0 || rows == null || rows.isEmpty()) {
-            return zero;
-        }
-        List<double[]> flows = new ArrayList<>(rows.size());
-        double totalFlows = 0.0;
-        for (InstallmentScheduleRow row : rows) {
-            if (row.totalInstallment() == null || row.totalInstallment().signum() <= 0) {
-                continue;
-            }
-            int days = Math.max(1, CommercialCalendar.daysBetween(originDate, row.dueDate()));
-            double amount = row.totalInstallment().doubleValue();
-            flows.add(new double[] {amount, days / 360.0});
-            totalFlows += amount;
-        }
-        double principal = initialPrincipal.doubleValue();
-        if (flows.isEmpty() || totalFlows <= principal) {
-            return zero;
-        }
-
-        double low = 0.0;
-        double high = 1.0;
-        while (presentValueGap(flows, principal, high) > 0.0) {
-            if (high >= 1.0e6) {
-                // Not bracketed below 100,000,000 % (degenerate tiny amounts); report the cap.
-                return BigDecimal.valueOf(high).setScale(10, RoundingMode.HALF_UP);
-            }
-            low = high;
-            high *= 2.0;
-        }
-        double rate = (low + high) / 2.0;
-        for (int i = 0; i < 100; i++) {
-            double gap = presentValueGap(flows, principal, rate);
-            if (Math.abs(gap) < 1.0e-13) {
-                break;
-            }
-            if (gap > 0.0) {
-                low = rate;
-            } else {
-                high = rate;
-            }
-            double derivative = 0.0;
-            for (double[] flow : flows) {
-                derivative -= flow[0] * flow[1] * Math.pow(1.0 + rate, -flow[1] - 1.0);
-            }
-            double candidate = derivative == 0.0 ? Double.NaN : rate - gap / derivative;
-            rate = Double.isFinite(candidate) && candidate > low && candidate < high
-                    ? candidate
-                    : (low + high) / 2.0;
-            if (high - low < 1.0e-15) {
-                break;
-            }
-        }
-        return BigDecimal.valueOf(rate).setScale(10, RoundingMode.HALF_UP);
+        return calculateUnroundedCashFlowTcea(initialPrincipal, originDate, rows).setScale(10, RoundingMode.HALF_UP);
     }
 
-    private static double presentValueGap(List<double[]> flows, double principal, double rate) {
-        double presentValue = 0.0;
-        for (double[] flow : flows) {
-            presentValue += flow[0] / Math.pow(1.0 + rate, flow[1]);
+    /**
+     * Computes the annual cost before rounding a published rate.
+     * @param initialPrincipal amount disbursed
+     * @param originDate disbursement date
+     * @param rows dated payments
+     * @return effective annual cost
+     */
+    public BigDecimal calculateUnroundedCashFlowTcea(
+            BigDecimal initialPrincipal,
+            LocalDate originDate,
+            List<InstallmentScheduleRow> rows) {
+        Objects.requireNonNull(originDate, "Origin date must not be null.");
+        if (initialPrincipal == null || initialPrincipal.signum() <= 0 || rows == null || rows.isEmpty()) {
+            return BigDecimal.ZERO;
         }
-        return presentValue - principal;
+
+        List<CashFlow> flows = new ArrayList<>(rows.size());
+        BigDecimal total = BigDecimal.ZERO;
+        for (InstallmentScheduleRow row : rows) {
+            BigDecimal amount = row.totalInstallment();
+            if (amount != null && amount.signum() > 0) {
+                int days = Math.max(1, CommercialCalendar.daysBetween(originDate, row.dueDate()));
+                flows.add(new CashFlow(amount, days));
+                total = total.add(amount);
+            }
+        }
+        if (total.compareTo(initialPrincipal) <= 0) {
+            return BigDecimal.ZERO;
+        }
+
+        // A positive annual rate has a daily discount factor between zero and one.
+        BigDecimal low = BigDecimal.ZERO;
+        BigDecimal high = BigDecimal.ONE;
+        for (int i = 0; i < 96; i++) {
+            BigDecimal middle = low.add(high, MC).multiply(HALF, MC);
+            BigDecimal presentValue = BigDecimal.ZERO;
+            for (CashFlow flow : flows) {
+                presentValue = presentValue.add(flow.amount().multiply(middle.pow(flow.days(), MC), MC), MC);
+            }
+            if (presentValue.compareTo(initialPrincipal) < 0) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        BigDecimal discount = low.add(high, MC).multiply(HALF, MC);
+        return BigDecimal.ONE.divide(discount.pow(360, MC), MC).subtract(BigDecimal.ONE, MC);
+    }
+
+    private record CashFlow(BigDecimal amount, int days) {
     }
 
     /**
@@ -512,13 +503,13 @@ public class FinancialEngine {
             BigDecimal tem,
             BigDecimal constantInstallment,
             LocalDate anchorDate,
+            int dueDay,
             int installments) {
         List<InstallmentScheduleRow> rows = new ArrayList<>(installments);
         BigDecimal balance = capitalizedPrincipal;
 
         for (int k = 1; k <= installments; k++) {
-            // Step from the original anchor date so month-end dates (e.g. Jan 31) do not drift after February.
-            LocalDate dueDate = anchorDate.plusMonths(k);
+            LocalDate dueDate = CommercialCalendar.withClampedDay(anchorDate.plusMonths(k), dueDay);
             BigDecimal interest = tem.compareTo(BigDecimal.ZERO) == 0
                     ? ZERO_MONEY
                     : balance.multiply(tem, MC).setScale(2, RoundingMode.HALF_UP);

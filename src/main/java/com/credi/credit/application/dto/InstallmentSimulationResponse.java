@@ -20,7 +20,8 @@ import java.util.List;
  * @param totalInterest total compensatory interest across all installments
  * @param formulaSummary transparent mathematical summary of grace capitalization and French FRC
  * @param schedule ordered schedule including grace period row (period 0) and monthly installments
- * @param tcea annual TCEA from the dated cash flows of the schedule (base 360, 10 decimals)
+ * @param tcea annual TCEA from dated cash flows, stored at ten decimals
+ * @param displayRates percentage strings rounded directly from the computed rates
  */
 public record InstallmentSimulationResponse(
         CurrencyCode currency,
@@ -34,7 +35,49 @@ public record InstallmentSimulationResponse(
         BigDecimal totalInterest,
         String formulaSummary,
         List<InstallmentScheduleItemResponse> schedule,
-        BigDecimal tcea) {
+        BigDecimal tcea,
+        DisplayRates displayRates) {
+
+    /**
+     * Rates in percentage units rounded directly for display.
+     * @param tea annual effective rate
+     * @param tem monthly effective rate
+     * @param tcea annual financing cost
+     */
+    public record DisplayRates(String tea, String tem, String tcea) {
+    }
+
+    /**
+     * Adapts a legacy response without direct display rates.
+     * @param currency simulated currency
+     * @param firstPaymentDate first installment date
+     * @param cutOffDateTime cycle cutoff
+     * @param graceDays days before amortization
+     * @param tem stored monthly rate
+     * @param capitalizedPrincipal principal after grace
+     * @param constantInstallment regular payment
+     * @param totalPayable sum of payments
+     * @param totalInterest sum of interest
+     * @param formulaSummary formula text
+     * @param schedule dated payments
+     * @param tcea stored annual cost
+     */
+    public InstallmentSimulationResponse(
+            CurrencyCode currency,
+            LocalDate firstPaymentDate,
+            LocalDateTime cutOffDateTime,
+            int graceDays,
+            BigDecimal tem,
+            BigDecimal capitalizedPrincipal,
+            BigDecimal constantInstallment,
+            BigDecimal totalPayable,
+            BigDecimal totalInterest,
+            String formulaSummary,
+            List<InstallmentScheduleItemResponse> schedule,
+            BigDecimal tcea) {
+        this(currency, firstPaymentDate, cutOffDateTime, graceDays, tem, capitalizedPrincipal, constantInstallment,
+                totalPayable, totalInterest, formulaSummary, schedule, tcea, null);
+    }
 
     /**
      * Backward-compatible constructor without TCEA.

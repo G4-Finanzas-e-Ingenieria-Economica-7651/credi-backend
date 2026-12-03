@@ -163,12 +163,12 @@ public class SimulationService {
                     null));
         }
 
-        String temPct = plan.monthlyEffectiveRate()
-                .multiply(BigDecimal.valueOf(100))
-                .setScale(7, RoundingMode.HALF_UP)
-                .toPlainString();
+        BigDecimal tcea = financialEngine.calculateUnroundedCashFlowTcea(
+                plan.initialPrincipal(), purchaseDateTime.toLocalDate(), plan.schedule());
+        var displayRates = new InstallmentSimulationResponse.DisplayRates(
+                percentage(compRate.toAnnualEffective()), percentage(compRate.toMonthlyEffective()), percentage(tcea));
         String formulaSummary = "P' = " + plan.initialPrincipal() + " * (1 + TED)^" + plan.graceDays()
-                + " = " + plan.capitalizedPrincipal() + " · TEM = " + temPct + "% · R = "
+                + " = " + plan.capitalizedPrincipal() + " · TEM = " + displayRates.tem() + "% · R = "
                 + plan.constantInstallment();
 
         return new InstallmentSimulationResponse(
@@ -183,8 +183,12 @@ public class SimulationService {
                 plan.totalInterest(),
                 formulaSummary,
                 schedule,
-                financialEngine.calculateCashFlowTcea(
-                        plan.initialPrincipal(), purchaseDateTime.toLocalDate(), plan.schedule()));
+                tcea.setScale(10, RoundingMode.HALF_UP),
+                displayRates);
+    }
+
+    private String percentage(BigDecimal rate) {
+        return rate.movePointRight(2).setScale(7, RoundingMode.HALF_UP).toPlainString();
     }
 
     private LocalDateTime parsePurchaseDateTime(String raw) {

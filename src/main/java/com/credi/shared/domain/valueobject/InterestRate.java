@@ -132,19 +132,15 @@ public final class InterestRate {
         if (days == 0 || rate.compareTo(BigDecimal.ZERO) == 0) {
             return BigDecimal.ZERO;
         }
-        BigDecimal base;
-        BigDecimal exponent;
-        if (type == RateType.EFECTIVA) {
-            base = BigDecimal.ONE.add(rate, MC);
-            exponent = BigDecimal.valueOf(days).divide(BigDecimal.valueOf(period.getDays()), MC);
-        } else {
-            BigDecimal compoundingPeriods = BigDecimal.valueOf(period.getDays())
-                    .divide(BigDecimal.valueOf(compoundingDays), MC);
-            BigDecimal perCompoundingRate = rate.divide(compoundingPeriods, MC);
-            base = BigDecimal.ONE.add(perCompoundingRate, MC);
-            exponent = BigDecimal.valueOf(days).divide(BigDecimal.valueOf(compoundingDays), MC);
+        int interval = type == RateType.EFECTIVA ? period.getDays() : compoundingDays;
+        BigDecimal intervalRate = type == RateType.EFECTIVA ? rate : rate
+                .multiply(BigDecimal.valueOf(interval), MC)
+                .divide(BigDecimal.valueOf(period.getDays()), MC);
+        if (days == interval) {
+            return intervalRate;
         }
-        return pow(base, exponent).subtract(BigDecimal.ONE, MC);
+        BigDecimal exponent = BigDecimal.valueOf(days).divide(BigDecimal.valueOf(interval), MC);
+        return pow(BigDecimal.ONE.add(intervalRate, MC), exponent).subtract(BigDecimal.ONE, MC);
     }
 
     /**
